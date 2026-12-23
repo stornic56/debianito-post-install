@@ -38,8 +38,11 @@ install_openrgb() {
 
     local deb_path
     deb_path=$(mktemp "${TMPDIR:-/tmp}/openrgb-XXXXXX.deb") || return 1
-    # Remove the temp file on every exit path.
-    trap 'rm -f "$deb_path"' RETURN
+    # Remove the temp file on every exit path. Same reasoning as
+    # install_heroic: expand the path now and self-clear the trap so it
+    # never fires out of scope when an enclosing function returns.
+    # shellcheck disable=SC2064  # early expansion is intentional; see above
+    trap "rm -f $(printf '%q' "$deb_path"); trap - RETURN" RETURN
     local ua="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     _run_cmd "OpenRGB" "sudo apt install -y curl jq" "Installing dependencies..."

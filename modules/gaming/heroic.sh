@@ -4,9 +4,13 @@
 install_heroic() {
     local heroic_deb
     heroic_deb=$(mktemp "${TMPDIR:-/tmp}/heroic-XXXXXX.deb") || return 1
-    # Remove the temp file on every exit path (RETURN
-    # traps are not inherited by called functions).
-    trap 'rm -f "$heroic_deb"' RETURN
+    # Remove the temp file on every exit path. The path is expanded now
+    # on purpose: a RETURN trap is not lexically scoped, so it also fires
+    # when an ENCLOSING function returns, where this local is already gone
+    # and `set -u` would abort with "heroic_deb: unbound variable".
+    # The trap also clears itself, so it can never fire a second time.
+    # shellcheck disable=SC2064  # early expansion is intentional; see above
+    trap "rm -f $(printf '%q' "$heroic_deb"); trap - RETURN" RETURN
     local ua="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     _run_cmd "Heroic" "sudo apt install -y curl jq" "Installing dependencies..."
