@@ -11,11 +11,19 @@ Debianito is a post-installation automation script for Debian 11 (Bullseye), Deb
 
 ---
 
+> [!NOTE]
+> **Debian 11 (Bullseye) support is frozen.** Bullseye LTS ended on 31 Aug 2026 and the
+> repositories moved to `archive.debian.org`, so no security updates are available.
+> The `modules/bullseye/` branch only receives critical and security fixes — no new
+> features. Debian 12 and 13 remain fully supported.
+
+---
+
 ## System Requirements
 
 | Requirement | Specification |
 |-------------|---------------|
-| **OS**      | Debian 11 (Bullseye), Debian 12 (Bookworm), Debian 13 (Trixie) |
+| **OS**      | Debian 11 (Bullseye) — *frozen*, Debian 12 (Bookworm), Debian 13 (Trixie) |
 | **Privileges** | Normal user with `sudo` access, script validates root/sudo in utils.sh |
 | **Terminal**   | Any modern terminal emulator supporting ANSI colors and UTF-8 box-drawing characters |
 | **Dependencies**     | Standard Debian packages (`whiptail`, `lsb-release`); auto-installed if missing |
@@ -130,7 +138,7 @@ For a full setup in ~15-20 minutes, refer to the [Quick Start Visual Guide](/doc
 | `debianito.sh` | Main entry point; handles menu navigation and system detection. |
 | `docs/` | Documentation directory containing Markdown files for each module. |
 | `modules/` | Core modular scripts organized by category: repos, gpu, gaming, kernel, firmware, zram, etc. |
-| `modules/bullseye/` | Legacy Debian 11 (Bullseye) specific modules: `extras.sh`, `legacy.sh`, `repos.sh`. |
+| `modules/bullseye/` | Legacy Debian 11 (Bullseye) modules: `extras.sh`, `legacy.sh`, `repos.sh`. **Frozen** — critical and security fixes only. |
 | `modules/system/` | System preferences: `system_prefs.sh` (timezone, locale, keyboard) and `audio.sh` (PipeWire, ALSA). |
 | `modules/extras/` | Software installer sub-modules split by category (themes, downloaders, internet, dev tools, etc.). |
 | `modules/gaming/` | Gaming launcher and optimization scripts: Steam, Heroic, Lutris, performance tools. |

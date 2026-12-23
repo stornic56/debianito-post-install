@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # repos.sh — Bullseye: classic repos with archive phase
 # License GPL v3
+#
+# ─────────────────────────────────────────────────────────────
+# FROZEN: Debian 11 (Bullseye) reached LTS end on 31 Aug 2026
+# and moved to archive.debian.org. This branch accepts ONLY
+# critical and security fixes — no new features. See docs/bullseye.md
+# ─────────────────────────────────────────────────────────────
 
 configure_repos_bullseye() {
     while true; do
