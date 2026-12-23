@@ -11,10 +11,11 @@ backup_current_repos() {
         REPO_BACKUP_DIR=""
         return 1
     }
-    for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources \
-        /etc/apt/sources.list.d/debian-backports.list /etc/apt/sources.list.d/debian-backports.sources; do
+    local apt_dir="${APT_DIR:-/etc/apt}"
+    for f in "$apt_dir/sources.list" "$apt_dir/sources.list.d/debian.sources" \
+        "$apt_dir/sources.list.d/debian-backports.list" "$apt_dir/sources.list.d/debian-backports.sources"; do
         if [ -f "$f" ]; then
-            local rel="${f#/etc/apt/}"
+            local rel="${f#"$apt_dir/"}"
             mkdir -p "$REPO_BACKUP_DIR/$(dirname "$rel")" || return 1
             cp "$f" "$REPO_BACKUP_DIR/$rel" || return 1
             touch "$REPO_BACKUP_DIR/.backed_up_$(basename "$rel")"
@@ -104,7 +105,7 @@ _write_deb822() {
     local codename="$1" action="$2" bp_enabled="$3" bp_location="$4"
     local components="${5:-main contrib non-free non-free-firmware}"
 
-    local main_file="/etc/apt/sources.list.d/debian.sources"
+    local main_file="${APT_DIR:-/etc/apt}/sources.list.d/debian.sources"
     local main_content=""
     main_content+="Types: deb\n"
     main_content+="URIs: https://deb.debian.org/debian\n"
@@ -118,7 +119,7 @@ _write_deb822() {
 
     if content_differs "$main_file" "$main_content"; then
         if _confirm "Deb822 Sources" "Write main deb822 configuration to ${main_file}?"; then
-            sudo mkdir -p /etc/apt/sources.list.d
+            sudo mkdir -p "${APT_DIR:-/etc/apt}/sources.list.d"
             echo -e "$main_content" | sudo tee "$main_file" >/dev/null || return 1
             echo "Wrote ${main_file}"
         else

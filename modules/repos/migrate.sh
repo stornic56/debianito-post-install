@@ -10,8 +10,9 @@ _persistent_backup_repos() {
     _MIGRATE_BACKUP="/var/backups/debianito-repos-${stamp}.tar.gz"
     sudo mkdir -p /var/backups
     local files=()
-    [ -f /etc/apt/sources.list ] && files+=("/etc/apt/sources.list")
-    [ -d /etc/apt/sources.list.d ] && files+=("/etc/apt/sources.list.d")
+    local apt_dir="${APT_DIR:-/etc/apt}"
+    [ -f "$apt_dir/sources.list" ] && files+=("$apt_dir/sources.list")
+    [ -d "$apt_dir/sources.list.d" ] && files+=("$apt_dir/sources.list.d")
     [ ${#files[@]} -eq 0 ] && return 1
     # The rollback promise depends on this archive:
     # a failed backup must abort before anything is
@@ -54,7 +55,7 @@ _write_branch_sources() {
 
 _write_deb822_branch() {
     local target="$1"
-    local main_file="/etc/apt/sources.list.d/debian.sources"
+    local main_file="${APT_DIR:-/etc/apt}/sources.list.d/debian.sources"
 
     local main_content=""
     main_content+="Types: deb\n"
@@ -75,7 +76,7 @@ _write_deb822_branch() {
         main_content+="Components: main contrib non-free non-free-firmware\n"
     fi
 
-    sudo mkdir -p /etc/apt/sources.list.d
+    sudo mkdir -p "${APT_DIR:-/etc/apt}/sources.list.d"
     # Stage to a temp file and move atomically: an
     # interrupted write never leaves a partial sources.
     if ! echo -e "$main_content" | sudo tee "${main_file}.tmp" >/dev/null; then
@@ -89,7 +90,7 @@ _write_deb822_branch() {
 
 _write_classic_branch() {
     local target="$1"
-    local main_file="/etc/apt/sources.list"
+    local main_file="${APT_DIR:-/etc/apt}/sources.list"
 
     local main_content=""
     main_content+="deb https://deb.debian.org/debian ${target} main contrib non-free non-free-firmware\n"

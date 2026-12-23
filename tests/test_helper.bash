@@ -299,6 +299,54 @@ _mock_whiptail() {
     return "${MOCK_WHIPTAIL_RC:-0}"
 }
 
+# ── apt(8) / apt-get(8) ──────────────────────────────────────
+# Records every invocation in $MOCK_APT_LOG and exits with
+# $MOCK_APT_RC.  The verb is not interpreted: callers that need
+# per-verb behaviour set MOCK_APT_RC before the call.
+_mock_apt() {
+    printf 'apt %s\n' "$*" >>"${MOCK_APT_LOG:-/tmp/debianito-apt-mock.log}"
+    [ -n "${MOCK_APT_OUTPUT:-}" ] && printf '%s' "$MOCK_APT_OUTPUT"
+    # Per-verb override: MOCK_APT_RC_UPDATE=1 fails only `apt update`.
+    local verb="${1:-}" var rc
+    var="MOCK_APT_RC_${verb^^}"
+    var="${var//-/_}"
+    rc="${!var:-${MOCK_APT_RC:-0}}"
+    return "$rc"
+}
+
+# apt-get(8) behaves exactly like apt(8) for these tests.
+_mock_apt_get() {
+    _mock_apt "$@"
+}
+
+# ── tar(1) ───────────────────────────────────────────────────
+# Records every invocation in $MOCK_TAR_LOG and exits with
+# $MOCK_TAR_RC.  Used to force backup/restore failures without
+# touching the filesystem.
+_mock_tar() {
+    printf 'tar %s\n' "$*" >>"${MOCK_TAR_LOG:-/tmp/debianito-tar-mock.log}"
+    local rc="${MOCK_TAR_RC:-0}"
+    # Simulate archive creation/extraction so callers that check for the
+    # file (backup → restore) see it appear. Writes only inside the temp
+    # dir chosen by the test via MIGRATE_BACKUP_ROOT.
+    if [ "$rc" -eq 0 ]; then
+        case "${1:-}" in
+            czf) touch "${3:-}" 2>/dev/null || true ;;
+            xzf) touch "${2:-}" 2>/dev/null || true ;;
+        esac
+    fi
+    return "$rc"
+}
+
+# ── tee(1) ───────────────────────────────────────────────────
+# Keeps repo writes out of /etc/apt: records the call and exits
+# with $MOCK_TEE_RC.  Default 0 means the file "was written".
+_mock_tee() {
+    printf 'tee %s\n' "$*" >>"${MOCK_TEE_LOG:-/tmp/debianito-tee-mock.log}"
+    cat >/dev/null 2>&1 || true
+    return "${MOCK_TEE_RC:-0}"
+}
+
 # ── Mock installation ─────────────────────────────────────────
 # Serializes every _mock_* function into a standalone
 # executable under $MOCK_BIN_DIR (shebang + `declare -f`
@@ -306,7 +354,7 @@ _mock_whiptail() {
 # PATH scripts are required.
 _install_mocks() {
     local name func
-    for name in dpkg apt-cache lspci lsusb ip iwgetid timedatectl sudo whiptail systemctl; do
+    for name in dpkg apt apt-get apt-cache lspci lsusb ip iwgetid timedatectl sudo whiptail systemctl tar tee; do
         func="_mock_${name//-/_}"    # apt-cache → _mock_apt_cache
         if ! declare -f "$func" >/dev/null; then
             echo "test_helper.bash: mock function ${func} is not defined" >&2
@@ -330,6 +378,17 @@ mock_reset() {
     # dpkg(1)
     export MOCK_DPKG_INSTALLED=""
     export MOCK_DPKG_VERSION="1.0.0-mock"
+
+    # apt(8) / tar(1)
+    export MOCK_APT_RC="0"
+    export MOCK_APT_OUTPUT=""
+    export MOCK_APT_LOG="$(mktemp)"
+    unset MOCK_APT_RC_UPDATE MOCK_APT_RC_UPGRADE MOCK_APT_RC_INSTALL \
+        MOCK_APT_RC_AUTOREMOVE MOCK_APT_RC_AUTOCLEAN 2>/dev/null || true
+    export MOCK_TAR_RC="0"
+    export MOCK_TAR_LOG="$(mktemp)"
+    export MOCK_TEE_RC="0"
+    export MOCK_TEE_LOG="$(mktemp)"
 
     # apt-cache(8)
     export MOCK_APT_CACHE_POLICY_OUTPUT=""
