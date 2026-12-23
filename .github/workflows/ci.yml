@@ -14,5 +14,8 @@ jobs:
         run: |
           shopt -s globstar
           shellcheck --severity=warning debianito.sh modules/**/*.sh
+      - name: UX bypass ratchet
+        run: bash scripts/check_ux_bypass.sh
+
       - name: BATS test suite
         run: bats tests/
