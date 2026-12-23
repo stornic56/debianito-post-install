@@ -372,10 +372,11 @@ _repos_offer_upgrade() {
     # If apt list fails, upgradable stays as "0" and the upgrade is skipped.
     if [ "$upgradable" -gt 0 ]; then
         if _confirm "Upgrade System" "$upgradable packages can be upgraded. Upgrade now?"; then
-            _run_cmd "Upgrade" "sudo apt upgrade -y" "Upgrading system..."
-            sudo apt-mark unhold tzdata 2>/dev/null || true
-            sudo apt autoremove -y || true
-            sudo apt autoclean || true
+            _run_cmd "Upgrade" "sudo apt upgrade -y" "Upgrading system..." || true
+            # Best-effort cleanup: a failure here must not abort the flow.
+            _run_cmd "Cleanup" \
+                "sudo apt-mark unhold tzdata 2>/dev/null; sudo apt autoremove -y; sudo apt autoclean" \
+                "Cleaning old packages..." || true
             echo -e "${GREEN}System upgraded.${NC}"
         else
             echo "Skipping upgrade."
@@ -451,8 +452,7 @@ Adding deb.debian.org may duplicate your current mirror configuration. Continue?
         fi
     fi
 
-    echo "Updating package lists..."
-    if sudo apt update; then
+    if _run_cmd "APT Update" "sudo apt update" "Updating package lists..."; then
         cleanup_repo_backup
         echo -e "${GREEN}Repository components configured.${NC}"
         return 0
@@ -507,8 +507,9 @@ popular software (like gaming platforms and proprietary tools)." 12 60; then
         fi
         _repos_offer_upgrade
         echo -e "${GREEN}Cleaning old packages...${NC}"
-        sudo apt autoremove -y || true
-        sudo apt autoclean || true
+        # Best-effort cleanup: tolerant of failure by design.
+        _run_cmd "Cleanup" "sudo apt autoremove -y; sudo apt autoclean" \
+            "Cleaning old packages..." || true
         echo -e "${GREEN}System packages cleaned.${NC}"
         _pause
         return
@@ -539,14 +540,14 @@ Writing debian.sources may duplicate your configuration. Continue?" 10 65; then
         fi
     fi
 
-    echo "Updating package lists..."
-    if sudo apt update; then
+    if _run_cmd "APT Update" "sudo apt update" "Updating package lists..."; then
         cleanup_repo_backup
         echo -e "${GREEN}Repository components configured.${NC}"
         _repos_offer_upgrade
         echo -e "${GREEN}Cleaning old packages...${NC}"
-        sudo apt autoremove -y || true
-        sudo apt autoclean || true
+        # Best-effort cleanup: tolerant of failure by design.
+        _run_cmd "Cleanup" "sudo apt autoremove -y; sudo apt autoclean" \
+            "Cleaning old packages..." || true
         echo -e "${GREEN}System packages cleaned.${NC}"
     else
         restore_previous_repos
@@ -582,8 +583,7 @@ _repos_migrate_format() {
     backup_current_repos
     _write_deb822 "$DEBIAN_CODENAME" "migrate" "$bp_enabled" "$bp_location"
 
-    echo "Updating package lists..."
-    if sudo apt update; then
+    if _run_cmd "APT Update" "sudo apt update" "Updating package lists..."; then
         cleanup_repo_backup
         echo -e "${GREEN}Repository format migrated to DEB822.${NC}"
     else
@@ -642,8 +642,7 @@ Answer NO to disable or remove backports if they are currently enabled." 16 70; 
         return
     fi
 
-    echo "Updating package lists..."
-    if sudo apt update; then
+    if _run_cmd "APT Update" "sudo apt update" "Updating package lists..."; then
         cleanup_repo_backup
         echo -e "${GREEN}Backports configured.${NC}"
     else

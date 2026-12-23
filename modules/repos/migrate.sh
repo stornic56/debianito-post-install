@@ -208,13 +208,14 @@ so you can restore if things go wrong." 16 70
     # 4e. SID guardrails: install bug alerts before upgrade
     if [ "$target" = "sid" ]; then
         echo -e "${YELLOW}Installing apt-listbugs and apt-listchanges (SID guardrails)...${NC}"
-        sudo apt update -qq 2>/dev/null || true
-        sudo DEBIAN_FRONTEND=noninteractive apt install -y apt-listbugs apt-listchanges || true
+        _run_cmd "SID Guardrails" "sudo apt update -qq 2>/dev/null" "Refreshing package lists..." || true
+        _run_cmd "SID Guardrails" \
+            "sudo DEBIAN_FRONTEND=noninteractive apt install -y apt-listbugs apt-listchanges" \
+            "Installing apt-listbugs and apt-listchanges..." || true
     fi
 
     # 4f. apt update with rollback on failure
-    echo -e "${YELLOW}Running apt update...${NC}"
-    if ! sudo apt update; then
+    if ! _run_cmd "APT Update" "sudo apt update" "Running apt update..."; then
         echo -e "${RED}apt update failed. Restoring backup...${NC}"
         if _restore_backup; then
             _msg_red "Migration Failed" \
