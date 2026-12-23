@@ -36,7 +36,7 @@
 set -uo pipefail
 
 # Ceiling. Lower it when a module is migrated; never raise it.
-BASELINE=42
+BASELINE=37
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 2
@@ -74,6 +74,13 @@ function flush(   l) {
 
     # Commented-out code is not a bypass.
     if (l ~ /^[ \t]*#/) return
+
+    # Plain string assignment holding prose (dialog text, plan summary):
+    #   plan+="  4. Run: apt update\n"
+    # Only skipped when the value is a quoted literal. A command
+    # substitution still executes, so it is NOT skipped:
+    #   out=$(sudo apt update)
+    if (l ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=[ \t]*["'\047]/ && l !~ /\$\(/ && l !~ /`/) return
 
     # Prose or an already-wrapped call: not a bypass.
     if (l ~ ux_re) return
