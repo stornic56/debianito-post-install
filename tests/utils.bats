@@ -193,3 +193,29 @@ wlan0 10.0.0.5/24"
     [ "$status" -eq 1 ]
     [[ "$output" == *"destructive"* ]]
 }
+
+# ── _LOADED_MODULES scope ───────────────────────────────
+# Guards the regression fixed in modules/utils/state.sh: with `declare -A`
+# the registry was function-scoped whenever utils.sh was sourced from a
+# function, so module caching silently stopped working.
+@test "_LOADED_MODULES stays global when state.sh is sourced inside a function" {
+    local script
+    script=$(cat <<EOF2
+        set -euo pipefail
+        load_state_from_function() {
+            MODULES_DIR="${TEST_PROJECT_ROOT}/modules"
+            source "\${MODULES_DIR}/utils/state.sh"
+        }
+        load_state_from_function
+        _LOADED_MODULES["probe"]=1
+        echo "value=\${_LOADED_MODULES[probe]:-MISSING}"
+        declare -p _LOADED_MODULES >/dev/null 2>&1 && echo "global=yes"
+EOF2
+    )
+
+    run bash -c "$script"
+
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"value=1"* ]]
+    [[ "$output" == *"global=yes"* ]]
+}

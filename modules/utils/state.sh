@@ -24,7 +24,7 @@ STATE_DETECTED=0
 # Lazy module registry (presence of a key = loaded).
 # Populated by _load_module() so every module is
 # sourced at most once per session.
-declare -A _LOADED_MODULES=()
+declare -gA _LOADED_MODULES=()
 
 # ── Lazy module loading ──────────────────────────
 # Sources a module on first use and remembers it in
