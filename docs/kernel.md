@@ -113,6 +113,7 @@ Key details:
 | ----------- | -------------- |
 | **Pre-flight `is_backports_enabled`** | `utils.sh:is_backports_enabled` greps `/etc/apt/sources.list` and `/etc/apt/sources.list.d/*.sources` / `*.list` for `trixie-backports`. Prevents `apt -t` from failing with `E: Release not found`. |
 | **NVIDIA RT warning** | `utils.sh:GPU_TYPE` is set on demand by `detect_gpu` (lspci, via `_ensure_state_detected`). RT kernels change scheduling semantics; some `nvidia.ko` builds reject `PREEMPT_RT`. |
+| **NVIDIA pre-Turing backports gate** | On Debian 13, `_check_backports_nvidia_compat` blocks the backports kernel when the detected GPU is Maxwell, Pascal or Volta. Those GPUs require the Debian `v550` proprietary DKMS module, which does not build on 6.16+/6.19+ kernels (Debian bug #1143204); installing one would leave the machine without a driver after reboot. Allowed: Turing/Ampere/Hopper/Ada/Blackwell (CUDA branches 590+, current kernels), Fermi/Kepler (nouveau ships in the kernel) and systems without an NVIDIA GPU. |
 | **Atomic image+headers** | Both packages in one `apt` call. If headers are missing, `dkms` will fail at boot, so they are never installed separately. |
 | **Fallback preservation** | `apt` never removes the running kernel. `/boot` retains `vmlinuz-*` and `initrd.img-*` for both. GRUB keeps both entries; if the new kernel panics, select the old one. |
 | **Version-aware messaging** | The confirmation dialog always shows the exact version string (`apt-cache madison` / `apt-cache show`) so users know they are not reinstalling the same package. |
@@ -125,7 +126,7 @@ GRUB update is **not** explicitly called: `linux-image-*` postinst triggers `upd
 
 - **Option 4: Repositories**: Must enable `trixie-backports` before `Kernel → backports` is usable. The kernel menu explicitly checks `is_backports_enabled` and directs the user there if missing.
 - **Option 5: Firmware**: Newer kernels expose new hardware IDs (e.g., `8086:7e40` for Panther Lake). Without updated `firmware-linux-nonfree` or `firmware-iwlwifi`, the new kernel will show the device but fail to load firmware. Run Firmware after a kernel upgrade if WiFi/storage is not recognized.
-- **Option 6: Graphics Drivers**: NVIDIA `dkms` needs the exact `linux-headers-*` version. The atomic install ensures headers match. On Bookworm the NVIDIA path deliberately avoids backports kernels; on Trixie a backports kernel + Maxwell/Pascal GPU is forced to the stable NVIDIA driver (`v550`) to avoid `v590` incompatibility.
+- **Option 6: Graphics Drivers**: NVIDIA `dkms` needs the exact `linux-headers-*` version. The atomic install ensures headers match. On Trixie, Maxwell/Pascal/Volta GPUs are locked to the Debian `v550` driver, which cannot build on backports kernels, so this module refuses the backports entry for them instead of letting the user install a kernel that breaks the driver. Turing and newer use the CUDA-repository branches (590+), which support current kernels and are therefore allowed.
 - **Gaming (`gaming.sh`)**: The backports kernel is sometimes recommended for gaming (scheduler latency, `SCHED_EXT`), but not required. Benchmarks show <3% difference for most titles; enable it only for newer hardware that needs it.
 
 ---
