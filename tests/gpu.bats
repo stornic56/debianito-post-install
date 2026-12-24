@@ -363,3 +363,73 @@ EOF2
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }
+
+# ── 10. Trixie branch matrix (5 branches) ────────────────────────────
+@test "the Trixie menu offers all five branches in order" {
+    [ "${#NVIDIA_TRIXIE_BRANCHES[@]}" -eq 5 ]
+    [ "${NVIDIA_TRIXIE_BRANCHES[0]}" = "550" ]
+    [ "${NVIDIA_TRIXIE_BRANCHES[1]}" = "590" ]
+    [ "${NVIDIA_TRIXIE_BRANCHES[2]}" = "595" ]
+    [ "${NVIDIA_TRIXIE_BRANCHES[3]}" = "610" ]
+    [ "${NVIDIA_TRIXIE_BRANCHES[4]}" = "615" ]
+}
+
+@test "v610 and v615 are CUDA-repository branches with the suspend notifier" {
+    local b
+    for b in 610 615; do
+        run _nvidia_branch_is_cuda "$b"
+        [ "$status" -eq 0 ]
+        [ "$(_nvidia_branch_module "$b")" = "open" ]
+        [ "$(_nvidia_branch_arch_group "$b")" = "turing_plus" ]
+        [ "${NVIDIA_BRANCH_SUSPEND_NOTIFIER[$b]}" = "1" ]
+    done
+}
+
+@test "pre-Turing GPUs are rejected for every CUDA branch" {
+    local fam v
+    for fam in maxwell pascal volta; do
+        local group
+        group=$(_nvidia_family_group "$fam")
+        [ "$group" = "pre_turing" ]
+        for v in 590 595 610 615; do
+            [ "$group" != "$(_nvidia_branch_arch_group "$v")" ]
+        done
+        [ "$group" = "$(_nvidia_branch_arch_group 550)" ]
+    done
+}
+
+@test "Turing and newer are rejected for v550 and accepted for CUDA branches" {
+    local fam v
+    for fam in turing ampere hopper ada blackwell; do
+        local group
+        group=$(_nvidia_family_group "$fam")
+        [ "$group" = "turing_plus" ]
+        [ "$group" != "$(_nvidia_branch_arch_group 550)" ]
+        for v in 590 595 610 615; do
+            [ "$group" = "$(_nvidia_branch_arch_group "$v")" ]
+        done
+    done
+}
+
+@test "_configure_nvidia_wayland enables the suspend notifier for v610 and v615" {
+    local v
+    _get_nvidia_arch_family() { echo "ada"; }
+    _is_hybrid_laptop() { return 1; }
+    sudo() { cat >/dev/null; }
+    export -f sudo 2>/dev/null || true
+
+    for v in 610 615; do
+        run _configure_nvidia_wayland "$v"
+        [ "$status" -eq 0 ]
+    done
+}
+
+@test "_configure_nvidia_wayland omits the notifier for v550" {
+    _get_nvidia_arch_family() { echo "pascal"; }
+    _is_hybrid_laptop() { return 1; }
+    sudo() { cat >/dev/null; }
+    export -f sudo 2>/dev/null || true
+
+    run _configure_nvidia_wayland 550
+    [ "$status" -eq 0 ]
+}

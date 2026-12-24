@@ -21,24 +21,28 @@
 # a plain `declare -A` would be function-scoped and vanish on return.
 # -------------------------------------------------------------------
 declare -gA NVIDIA_BRANCH_SOURCE=(
-    [550]="debian" [590]="cuda" [595]="cuda"
+    [550]="debian" [590]="cuda" [595]="cuda" [610]="cuda" [615]="cuda"
 )
 declare -gA NVIDIA_BRANCH_ARCH_GROUP=(
-    [550]="pre_turing" [590]="turing_plus" [595]="turing_plus"
+    [550]="pre_turing"
+    [590]="turing_plus" [595]="turing_plus" [610]="turing_plus" [615]="turing_plus"
 )
 declare -gA NVIDIA_BRANCH_MODULE=(
-    [550]="proprietary" [590]="open" [595]="open"
+    [550]="proprietary"
+    [590]="open" [595]="open" [610]="open" [615]="open"
 )
 declare -gA NVIDIA_BRANCH_SUSPEND_NOTIFIER=(
-    [550]="0" [590]="1" [595]="1"
+    [550]="0" [590]="1" [595]="1" [610]="1" [615]="1"
 )
 declare -gA NVIDIA_BRANCH_LABEL=(
     [550]="v550 — Debian Official"
     [590]="v590 — NVIDIA CUDA Repo (Production Branch)"
     [595]="v595 — NVIDIA CUDA Repo (Newest Stable)"
+    [610]="v610 — NVIDIA CUDA Repo (New Feature Branch)"
+    [615]="v615 — NVIDIA CUDA Repo (Newest Branch)"
 )
 # Menu display order for Debian 13.
-NVIDIA_TRIXIE_BRANCHES=(550 590 595)
+NVIDIA_TRIXIE_BRANCHES=(550 590 595 610 615)
 
 # True when the branch uses the CUDA repository (open kernel modules).
 # Empty/unknown branches (e.g. Bookworm's 535/470) are not in the Trixie
@@ -252,10 +256,15 @@ _show_nvidia_version_menu() {
     elif [ "$DEBIAN_VERSION" = "13" ]; then
         # Menu built from the branch registry: adding a branch means one
         # entry in NVIDIA_TRIXIE_BRANCHES plus its metadata, nothing else.
+        # The "(Recommended)" tag follows the detected GPU, not a fixed row.
+        local rec_branch
+        rec_branch=$(_nvidia_recommended_branch "$(_get_nvidia_arch_family)")
         local -a menu_args=()
-        local b
+        local b label
         for b in "${NVIDIA_TRIXIE_BRANCHES[@]}"; do
-            menu_args+=("$b" "${NVIDIA_BRANCH_LABEL[$b]}")
+            label="${NVIDIA_BRANCH_LABEL[$b]}"
+            [ "$b" = "$rec_branch" ] && label+=" (Recommended)"
+            menu_args+=("$b" "$label")
         done
         choice=$(_menu "Select NVIDIA Driver for Debian 13 (Trixie):" \
             "Choose the NVIDIA driver version:" 14 70 5 "${menu_args[@]}")

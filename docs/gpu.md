@@ -231,21 +231,38 @@ The NVIDIA flow is driven by `_install_nvidia_stack` (dispatcher in `modules/gpu
 
 ### 9.**NVIDIA Driver Compatibility Matrix**
 
-Depending on your GPU generation and your Debian ecosystem, you must select the appropriate legacy or current driver series. The table below lists the verified compatibility across Debian versions and GPU generations:
+Depending on your GPU generation and your Debian ecosystem, you must select the appropriate legacy or current driver series. The table below lists the verified compatibility across Debian versions and GPU generations.
+
+On **Debian 13 (Trixie)** the menu offers five branches and the gate is
+architectural, not cosmetic:
+
+* **Maxwell / Pascal / Volta** → only **v550** (proprietary module), and only on
+  the standard **6.12 LTS** kernel. Any CUDA branch is rejected, and a
+  backports or 6.16+ kernel blocks the installation outright.
+* **Turing / Ampere / Hopper / Ada / Blackwell** → only the **CUDA repository**
+  branches (**590**, **595**, **610**, **615**) using the open kernel modules.
+  v550 is rejected for these GPUs.
+* **The `(Recommended)` tag is dynamic**: it follows the detected GPU
+  (**v550** for pre-Turing, **v595** for Turing and newer) instead of being a
+  fixed menu row.
 
 | Driver NVIDIA | Debian Version | Supported Architectures (Generations) | Notes |
 | :--- | :--- | :--- | :--- |
 | **[390.157](https://us.download.nvidia.com/XFree86/Linux-x86_64/390.157/README/supportedchips.html)** | **Debian 11** (Bullseye) | Fermi, Kepler, Maxwell, Pascal, Volta | Last driver with Fermi support. Stable for legacy hardware. |
 | **[470.256.02](https://us.download.nvidia.com/XFree86/Linux-x86_64/470.256.02/README/supportedchips.html)** | Debian 11 / **Bookworm** | Kepler, Maxwell, Pascal, Volta, Turing *(Limited Ampere)* | Last driver supporting Kepler (GeForce). Quadro K-series often use Maxwell chips here. |
 | **[535.247.01](https://us.download.nvidia.com/XFree86/Linux-x86_64/535.247.01/README/supportedchips.html)** | **Debian 12** (Bookworm) | Maxwell to Ada Lovelace | Kepler support dropped completely. Standard for RTX 3000/4000 series. |
-| **[550.163.01](https://us.download.nvidia.com/XFree86/Linux-x86_64/550.163.01/README/supportedchips.html)** | **Debian 13** (Trixie) | Maxwell to Ada Lovelace | Current stable standard. Blackwell not officially supported yet. |
+| **[550.163.01](https://us.download.nvidia.com/XFree86/Linux-x86_64/550.163.01/README/supportedchips.html)** | **Debian 13** (Trixie) | Maxwell, Pascal, Volta | Debian repository, **proprietary** module (`nvidia-kernel-dkms`). Requires the standard **6.12 LTS** kernel: it does not build on backports kernels (6.16+/6.19+). Exclusive to pre-Turing GPUs. |
+| **590.x** | **Debian 13** (Trixie) | Turing, Ampere, Hopper, Ada, Blackwell | Official NVIDIA CUDA repository, **open** module (`nvidia-open`), version pinning active. |
+| **595.x** — *recommended for Turing and newer* | **Debian 13** (Trixie) | Turing, Ampere, Hopper, Ada, Blackwell | Official NVIDIA CUDA repository, **open** module, version pinning active. Default choice for modern GPUs. |
+| **610.x** | **Debian 13** (Trixie) | Turing, Ampere, Hopper, Ada, Blackwell | Official NVIDIA CUDA repository, **open** module. New Feature Branch. |
+| **615.x** | **Debian 13** (Trixie) | Turing, Ampere, Hopper, Ada, Blackwell | Official NVIDIA CUDA repository, **open** module. Newest branch. |
 
 #### **Hardware Notes:**
 
 * **Kepler (GeForce vs. Quadro)**: The last driver supporting true Kepler architecture is version **470**. If a user has a GTX 680 or similar, they must stay on Debian 11 or use the 470 driver branch in Bookworm/Trixie manually.
 * **Fermi (GTX 400/500)**: Support ended with driver 390. These GPUs are incompatible with modern kernels and drivers beyond Debian 11.
-* **Volta (Titan V / V100)**: Excellent longevity, supported from 390 through 550+.
-* **Blackwell (RTX 5000)**: Not officially supported by standard Debian drivers yet. The script provides a path to the Enterprise Repo for users who need this hardware to function immediately.
+* **Volta (Titan V / V100)**: Excellent longevity, supported from 390 through 550. On Debian 13 it belongs to the ****pre-Turing group**: only v550 (proprietary module) applies, and the open kernel modules used by the CUDA branches do not support it.
+* **Blackwell (RTX 5000)**: Not supported by the Debian-packaged v550 driver. The script installs it from the **official NVIDIA CUDA repository** using the `nvidia-open` metapackage (open kernel modules), with version pinning to the selected branch. Branches **590**, **595**, **610** and **615** are available; **595** is the recommended starting point.
 
 #### **Kepler Interception in Bookworm:**
 
