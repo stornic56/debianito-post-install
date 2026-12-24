@@ -36,16 +36,28 @@ _nvidia_remove() {
         return 0
     fi
 
-    echo "Removing NVIDIA driver packages..."
-    sudo apt purge -y nvidia-driver nvidia-kernel-dkms nvidia-open-kernel-dkms nvidia-open nvidia-kernel-open-dkms nvidia-tesla-470-driver nvidia-settings nvidia-vaapi-driver firmware-nvidia-gsp mesa-vdpau-drivers nvidia-driver-pinning-* || true
+    local pkgs="nvidia-driver nvidia-kernel-dkms nvidia-open-kernel-dkms"
+    pkgs+=" nvidia-open nvidia-kernel-open-dkms nvidia-tesla-470-driver"
+    pkgs+=" nvidia-settings nvidia-vaapi-driver firmware-nvidia-gsp"
+    pkgs+=" mesa-vdpau-drivers cuda-keyring"
+    # Purge any version-lock package left by a previous branch install;
+    # an orphaned pin would keep hijacking APT's resolution.
+    pkgs+=" $(dpkg-query -W -f='${binary:Package} ' 'nvidia-driver-pinning-*' 2>/dev/null || true)"
 
-    echo "Cleaning up dependencies..."
-    sudo apt autoremove --purge -y || true
+    if ! _run_cmd "NVIDIA Remove" "sudo apt purge -y $pkgs" \
+        "Removing NVIDIA driver packages..."; then
+        _msg_red "NVIDIA Remove" \
+            "Failed to purge the NVIDIA driver packages.\n\nThe driver may still be installed.\nCheck 'apt' output and retry."
+        return 1
+    fi
+
+    # Best-effort: leftover dependencies are not a removal failure.
+    _run_cmd "NVIDIA Remove" "sudo apt autoremove --purge -y" \
+        "Cleaning up dependencies..." || true
 
     echo "Removing script-generated configuration..."
     sudo rm -f /etc/modprobe.d/nvidia-wayland.conf || true
     sudo rm -f /etc/modprobe.d/nvidia-open.conf || true
-    sudo rm -f /etc/apt/preferences.d/block-nvidia || true
     sudo rm -f /etc/X11/xorg.conf.d/20-nvidia.conf || true
 
     echo "Removing NVIDIA repository sources..."

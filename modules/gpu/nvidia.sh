@@ -23,18 +23,26 @@ _enable_cuda_repo() {
         fi
         local tmp_deb
         tmp_deb=$(mktemp "${TMPDIR:-/tmp}/cuda-keyring.XXXXXX.deb") || return 1
+        # Expand the path now and self-clear: a RETURN trap is not
+        # lexically scoped and would fire again on the enclosing return.
+        # shellcheck disable=SC2064  # early expansion is intentional
+        trap "rm -f $(printf '%q' "$tmp_deb"); trap - RETURN" RETURN
+
         if ! wget -q "https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/cuda-keyring_1.1-1_all.deb" \
             -O "$tmp_deb"; then
-            rm -f "$tmp_deb"
             _msg "CUDA Repo — Error" "Failed to download cuda-keyring.\n\nNo NVIDIA driver was installed." 10 60
             return 1
         fi
+        # Never hand an unverified download to dpkg -i: a truncated page
+        # or an HTML error body would otherwise be "installed".
+        if ! dpkg-deb --info "$tmp_deb" >/dev/null 2>&1; then
+            _msg "CUDA Repo — Error" "The downloaded cuda-keyring is not a valid package.\n\nNo NVIDIA driver was installed." 10 60
+            return 1
+        fi
         if ! sudo dpkg -i "$tmp_deb"; then
-            rm -f "$tmp_deb"
             _msg "CUDA Repo — Error" "Failed to install cuda-keyring.\n\nNo NVIDIA driver was installed." 10 60
             return 1
         fi
-        rm -f "$tmp_deb"
         return 0
     fi
 
@@ -216,7 +224,15 @@ _configure_nvidia_wayland() {
 # CASE A: Trixie + Backports Kernel → Official CUDA Repo (Pinned v590)
 # -------------------------------------------------------------------
 _install_nvidia_cuda_repo() {
-    local ver="${1:-590}"
+    # The branch must be explicit: a silent default would install a
+    # driver the user never selected.
+    local ver="${1:-}"
+    if [ -z "$ver" ]; then
+        _msg_red "NVIDIA — Error" \
+            "No driver branch was selected.\n\nAborting instead of assuming a version."
+        return 1
+    fi
+
     local warn="WARNING: You are about to install NVIDIA v${ver} from\n"
     warn+="the official NVIDIA CUDA repository.\n\n"
     warn+="Source: Official NVIDIA CUDA Repo\n"
@@ -252,6 +268,16 @@ _install_nvidia_cuda_repo() {
     # installing the driver. If the repo does not publish it, it is
     # an NVIDIA repo problem: abort cleanly instead of installing a
     # version the user did not choose.
+    # A pin from a previously installed branch would fight this one:
+    # APT reads every file in preferences.d/ at startup.
+    local old_pins
+    old_pins=$(dpkg-query -W -f='${binary:Package} ' 'nvidia-driver-pinning-*' 2>/dev/null || true)
+    if [ -n "${old_pins// /}" ]; then
+        # shellcheck disable=SC2086  # word splitting is intended: package list
+        _run_cmd "NVIDIA Pinning" "sudo apt purge -y $old_pins" \
+            "Removing previous driver pinning..." || true
+    fi
+
     if ! _run_cmd "NVIDIA Pinning" \
         "sudo apt install -y nvidia-driver-pinning-${ver}" \
         "Installing NVIDIA version pinning (${ver})..."; then
@@ -366,6 +392,16 @@ _install_nvidia_standard() {
     fi
 
     # --- 4. EXECUTION ---
+    # A pin left by a previous CUDA-repo branch would resolve "stable" to
+    # that branch instead of the Debian package, so drop it first.
+    local stale_pins
+    stale_pins=$(dpkg-query -W -f='${binary:Package} ' 'nvidia-driver-pinning-*' 2>/dev/null || true)
+    if [ -n "${stale_pins// /}" ]; then
+        # shellcheck disable=SC2086  # word splitting is intended: package list
+        _run_cmd "NVIDIA Pinning" "sudo apt purge -y $stale_pins" \
+            "Removing previous driver pinning..." || true
+    fi
+
     if ! _run_cmd "NVIDIA" "sudo apt install -y $install_pkgs" \
         "Installing NVIDIA driver from stable..."; then
         NVIDIA_DRIVER_MODE=""

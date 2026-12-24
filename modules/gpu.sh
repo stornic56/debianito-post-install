@@ -220,7 +220,10 @@ _install_nvidia_stack() {
     _msg "NVIDIA Stack — Plan" "$plan" 14 65
     _pause "Press Enter to continue..."
 
+    # Reset both session flags: a stale selection from a previous visit
+    # must never leak into this run.
     NVIDIA_DRIVER_MODE=""
+    NVIDIA_SELECTED_VERSION=""
 
     if _nvidia_driver_installed; then
         if ! _nvidia_manage_menu; then
@@ -311,7 +314,7 @@ Forcing the stable driver path." 14 70
                 local gpu_gen="Kepler/Fermi"
                 [ "$nv_arch" = "maxwell" ] && gpu_gen="Maxwell"
                 [ "$nv_arch" = "pascal" ] && gpu_gen="Pascal"
-                _msg "NVIDIA — v${NVIDIA_SELECTED_VERSION}" \
+                _msg_red "NVIDIA — v${NVIDIA_SELECTED_VERSION}" \
                     "Your NVIDIA ${gpu_gen} GPU is NOT supported by\nNVIDIA driver v${NVIDIA_SELECTED_VERSION}.\n\n\
 Only Turing, Ampere, Ada and Blackwell GPUs are supported.\n\n\
 No NVIDIA driver will be installed." 14 65

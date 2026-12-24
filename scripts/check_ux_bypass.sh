@@ -36,7 +36,7 @@
 set -uo pipefail
 
 # Ceiling. Lower it when a module is migrated; never raise it.
-BASELINE=24
+BASELINE=22
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 2
