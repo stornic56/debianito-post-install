@@ -95,7 +95,10 @@ function flush(   l) {
 
 {
     if (buf == "") { start_ln = FNR; startln_of_last = FNR }
-    line = gensub(/^[ \t]+/, "", "g", $0)
+    # POSIX awk: gensub() is a gawk extension and is absent in mawk
+    # (Debian's default awk). sub() with an equivalent regex is portable.
+    line = $0
+    sub(/^[ \t]+/, "", line)
     if (buf != "") buf = buf " " line; else buf = line
     if (line ~ /\\[ \t]*$/) { sub(/\\[ \t]*$/, "", buf); next }
     flush()

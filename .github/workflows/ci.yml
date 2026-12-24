@@ -3,17 +3,36 @@ on: [push, pull_request]
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
-    container: debian:trixie
+    # Debian 13 minimal image: the same distribution Debianito targets for
+    # current work. It ships mawk as awk (not gawk), so any gawk-only
+    # extension in the repo's scripts fails here instead of silently
+    # working on a developer machine that happens to have gawk installed.
+    container: debian:trixie-slim
     steps:
+      # debian:trixie-slim has neither git nor CA certificates, and
+      # actions/checkout needs both to clone over HTTPS. This step runs
+      # before the checkout, directly against the image.
+      - name: Bootstrap git and CA certificates
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git
+
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      # bats and shellcheck are installed after the checkout; gawk is
+      # deliberately not installed, so the ratchet keeps exercising mawk.
       - name: Install bats + shellcheck
-        run: apt-get update && apt-get install -y bats shellcheck
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends bats shellcheck
+
       - name: Shellcheck (entry point + all modules)
         shell: bash
         run: |
           shopt -s globstar
           shellcheck --severity=warning debianito.sh modules/**/*.sh
+
       - name: UX bypass ratchet
         run: bash scripts/check_ux_bypass.sh
 
