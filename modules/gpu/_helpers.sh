@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared helpers for GPU submodules
 
-declare -A NVIDIA_FAMILY_MAP=(
+declare -gA NVIDIA_FAMILY_MAP=(
     # Fermi / Kepler (Legacy: the shim separates them)
     ["06"]="legacy" ["0D"]="legacy" ["0E"]="legacy"
     ["0F"]="legacy" ["10"]="legacy" ["11"]="legacy" ["12"]="legacy"
