@@ -8,6 +8,100 @@
 # the NVIDIA flow only uses the stable repo for Debian 12.
 
 # -------------------------------------------------------------------
+# Debian 13 (Trixie) driver-branch registry
+#
+# Single source of truth for every branch offered on Trixie. Each entry
+# encodes: source repository (debian| cuda), supported architecture group
+# (pre_turing | turing_plus), kernel module flavour (proprietary | open),
+# whether it enables NVreg_UseKernelSuspendNotifiers, and a menu label.
+#
+#   branch | source | arch_group  | module      | suspend_notifier | label
+#
+# declare -gA: this file is sourced from a function (_load_module), where
+# a plain `declare -A` would be function-scoped and vanish on return.
+# -------------------------------------------------------------------
+declare -gA NVIDIA_BRANCH_SOURCE=(
+    [550]="debian" [590]="cuda" [595]="cuda"
+)
+declare -gA NVIDIA_BRANCH_ARCH_GROUP=(
+    [550]="pre_turing" [590]="turing_plus" [595]="turing_plus"
+)
+declare -gA NVIDIA_BRANCH_MODULE=(
+    [550]="proprietary" [590]="open" [595]="open"
+)
+declare -gA NVIDIA_BRANCH_SUSPEND_NOTIFIER=(
+    [550]="0" [590]="1" [595]="1"
+)
+declare -gA NVIDIA_BRANCH_LABEL=(
+    [550]="v550 — Debian Official"
+    [590]="v590 — NVIDIA CUDA Repo (Production Branch)"
+    [595]="v595 — NVIDIA CUDA Repo (Newest Stable)"
+)
+# Menu display order for Debian 13.
+NVIDIA_TRIXIE_BRANCHES=(550 590 595)
+
+# True when the branch uses the CUDA repository (open kernel modules).
+# Empty/unknown branches (e.g. Bookworm's 535/470) are not in the Trixie
+# registry and must answer "no" instead of tripping an empty subscript.
+_nvidia_branch_is_cuda() {
+    [ -n "${1:-}" ] || return 1
+    [ "${NVIDIA_BRANCH_SOURCE[$1]:-}" = "cuda" ]
+}
+
+# Kernel-module flavour a branch requires: proprietary | open.
+_nvidia_branch_module() {
+    [ -n "${1:-}" ] || return 0
+    echo "${NVIDIA_BRANCH_MODULE[$1]:-}"
+}
+
+# Architecture group a branch belongs to: pre_turing | turing_plus.
+_nvidia_branch_arch_group() {
+    [ -n "${1:-}" ] || return 0
+    echo "${NVIDIA_BRANCH_ARCH_GROUP[$1]:-}"
+}
+
+# True when the running (or given) kernel cannot build the v550 driver.
+# v550 fails on backports kernels and on anything 6.16 or newer
+# (Debian bug #1143204). Parsed in pure Bash: no external tools.
+_is_kernel_v550_incompatible() {
+    local kver="${1:-$(uname -r)}"
+    case "$kver" in
+    *bpo*) return 0 ;;
+    esac
+    # strip a leading "v" and split major/minor from "<major>.<minor>..."
+    local rest="${kver#v}"
+    local major="${rest%%.*}"
+    local after="${rest#*.}"
+    local minor="${after%%[!0-9]*}"
+    [ -n "$minor" ] || return 1
+    case "$major" in '' | *[!0-9]*) return 1 ;; esac
+    if [ "$major" -gt 6 ]; then
+        return 0
+    fi
+    [ "$major" -eq 6 ] && [ "$minor" -ge 16 ]
+}
+
+# Which group a detected GPU family belongs to.
+_nvidia_family_group() {
+    case "${1:-}" in
+    maxwell | pascal | volta) echo "pre_turing" ;;
+    turing | ampere | hopper | ada | blackwell) echo "turing_plus" ;;
+    *) echo "unsupported" ;;
+    esac
+}
+
+# Recommended branch for a GPU family. Maxwell/Pascal/Volta cannot run the
+# open modules, so they get the proprietary Debian branch; everything
+# Turing+ gets the current CUDA production branch.
+_nvidia_recommended_branch() {
+    case "${1:-}" in
+    maxwell | pascal | volta) echo "550" ;;
+    turing | ampere | hopper | ada | blackwell) echo "595" ;;
+    *) echo "" ;;
+    esac
+}
+
+# -------------------------------------------------------------------
 # Shared helper: enable NVIDIA CUDA repo
 #   Debian 13 (Trixie): cuda-keyring (official method — broken extrepo)
 #   Debian 12 (Bookworm): extrepo nvidia-cuda (works)
@@ -156,10 +250,15 @@ _show_nvidia_version_menu() {
             "535" "v535 — Debian Official (Recommended)" \
             "470" "v470 — Debian Legacy (Kepler Support)")
     elif [ "$DEBIAN_VERSION" = "13" ]; then
-        choice=$(_menu "Select NVIDIA Driver for Debian 13 (Trixie):" "Choose the NVIDIA driver version:" 14 70 5 \
-            "550" "v550 — Debian Official (Recommended)" \
-            "590" "v590 — NVIDIA CUDA Repo (Production Branch)" \
-            "595" "v595 — NVIDIA CUDA Repo (Newest Stable)")
+        # Menu built from the branch registry: adding a branch means one
+        # entry in NVIDIA_TRIXIE_BRANCHES plus its metadata, nothing else.
+        local -a menu_args=()
+        local b
+        for b in "${NVIDIA_TRIXIE_BRANCHES[@]}"; do
+            menu_args+=("$b" "${NVIDIA_BRANCH_LABEL[$b]}")
+        done
+        choice=$(_menu "Select NVIDIA Driver for Debian 13 (Trixie):" \
+            "Choose the NVIDIA driver version:" 14 70 5 "${menu_args[@]}")
     else
         NVIDIA_SELECTED_VERSION="auto"
         return 0
@@ -209,9 +308,10 @@ _configure_nvidia_wayland() {
         msg="Wayland config (hybrid laptop): KMS enabled — NVreg omitted."
     else
         content="options nvidia NVreg_PreserveVideoMemoryAllocations=1"$'\n'
-        case "$ver" in
-        590 | 595) content+="options nvidia NVreg_UseKernelSuspendNotifiers=1"$'\n' ;;
-        esac
+        # Any CUDA-repo branch wants the kernel suspend notifier.
+        if [ -n "${ver:-}" ] && [ "${NVIDIA_BRANCH_SUSPEND_NOTIFIER[$ver]:-0}" = "1" ]; then
+            content+="options nvidia NVreg_UseKernelSuspendNotifiers=1"$'\n'
+        fi
         content+="options nvidia-drm modeset=1"$'\n'
         [ "$arch" != "kepler" ] && content+="options nvidia-drm fbdev=1"$'\n'
     fi
@@ -366,9 +466,16 @@ _install_nvidia_standard() {
     local fam
     fam=$(_get_nvidia_arch_family)
     local kernel_pkg="nvidia-kernel-dkms"
-    case "$fam" in
-    turing | ampere | ada | blackwell) kernel_pkg="nvidia-open-kernel-dkms" ;;
-    esac
+    # A branch entry in the registry wins: v550 must always install the
+    # proprietary module (the open modules do not support Maxwell/Pascal/
+    # Volta, and pairing v550 with them fails to build on 6.16+ kernels).
+    if [ "$(_nvidia_branch_module "$NVIDIA_SELECTED_VERSION")" = "proprietary" ]; then
+        kernel_pkg="nvidia-kernel-dkms"
+    else
+        case "$fam" in
+        turing | ampere | ada | blackwell) kernel_pkg="nvidia-open-kernel-dkms" ;;
+        esac
+    fi
 
     # --- 2. PACKAGES — a single apt install ---
     local extra_pkgs="linux-headers-amd64 nvidia-driver firmware-nvidia-gsp nvidia-vaapi-driver"

@@ -246,96 +246,62 @@ _install_nvidia_stack() {
         fi
 
         local nv_arch=""
-        case "$NVIDIA_SELECTED_VERSION" in
-        470)
-            # Legacy 470 (Kepler/Tesla) — forced, regardless of auto-detection
-            _install_nvidia_bookworm_kepler
-            ;;
-        535)
-            if [ "$(is_nvidia_kepler)" = "true" ]; then
-                _install_nvidia_bookworm_kepler
-            elif [ "$(is_nvidia_fermi)" = "true" ]; then
-                _msg "NVIDIA Fermi — Bookworm" \
-                    "Fermi GPUs (GF1xx) are not supported\nin Debian 12 (Bookworm).\nThe nvidia-legacy-390xx driver is\nnot available in this version.\n\nNo NVIDIA driver will be installed."
+        nv_arch=$(detect_nvidia_arch "$NVIDIA_GPU_DEVICE_ID")
+
+        # Debian 13: every decision comes from the branch registry in
+        # nvidia.sh (source, arch group, module flavour), so adding a
+        # branch never means touching the gate logic again.
+        local fam_group
+        fam_group=$(_nvidia_family_group "$nv_arch")
+        local branch_group
+        branch_group=$(_nvidia_branch_arch_group "$NVIDIA_SELECTED_VERSION")
+
+        if [ "$fam_group" = "unsupported" ]; then
+            _msg_red "NVIDIA — Unsupported GPU" \
+                "Your NVIDIA GPU could not be identified\n(device id: ${NVIDIA_GPU_DEVICE_ID:-unknown}).\n\n\
+No proprietary driver will be installed.\n\
+You can keep using the open-source nouveau driver." 12 65
+            NVIDIA_DRIVER_MODE=""
+
+        elif [ "$fam_group" != "$branch_group" ]; then
+            local rec_branch
+            rec_branch=$(_nvidia_recommended_branch "$nv_arch")
+            _msg_red "NVIDIA — v${NVIDIA_SELECTED_VERSION}" \
+                "Your NVIDIA ${nv_arch} GPU is NOT supported by\nNVIDIA driver v${NVIDIA_SELECTED_VERSION}.\n\n\
+Recommended for this GPU: v${rec_branch}.\n\n\
+No NVIDIA driver will be installed." 13 68
+            NVIDIA_DRIVER_MODE=""
+
+        elif [ "$branch_group" = "pre_turing" ]; then
+            # Maxwell/Pascal/Volta: proprietary module only. The open
+            # modules do not support these GPUs, and v550 must never be
+            # paired with a backports kernel (it fails to build on
+            # 6.16+/6.19+, Debian bug #1143204).
+            if _is_kernel_v550_incompatible; then
+                _msg_red "NVIDIA — v550 + Unsupported Kernel" \
+                    "Your NVIDIA ${nv_arch} GPU needs the Debian v550 driver,\n\
+which does NOT compile on backports kernels or on 6.16+.\n\n\
+Boot the standard Debian 13 kernel (6.12 LTS) and re-run\n\
+this option, or keep using the open-source nouveau driver." 14 70
                 NVIDIA_DRIVER_MODE=""
             else
                 _install_nvidia_standard
             fi
-            ;;
-        550)
-            nv_arch=$(detect_nvidia_arch "$NVIDIA_GPU_DEVICE_ID")
-            case "$nv_arch" in
-            legacy)
-                _msg "NVIDIA — Trixie" \
-                    "Kepler and Fermi GPUs are not supported\nin Debian 13 (Trixie).\n\nThe nvidia-legacy drivers are not available\nin this version of Debian.\n\nNo NVIDIA driver will be installed."
+
+        else
+            # Turing and newer: CUDA repository branches only.
+            if ! _enable_cuda_repo; then
                 NVIDIA_DRIVER_MODE=""
-                ;;
-            blackwell)
-                _msg "NVIDIA — Blackwell (v550)" \
-                    "Your Blackwell GPU is NOT supported by the official\nDebian v550 driver.\n\nPlease select v590 or v595 (NVIDIA CUDA Repo)\nin the driver menu." 14 65
-                NVIDIA_DRIVER_MODE=""
-                ;;
-            maxwell | pascal | volta)
-                if [ "$(is_backports_kernel)" = "true" ]; then
-                    local gpu_gen="Maxwell"
-                    [ "$nv_arch" = "pascal" ] && gpu_gen="Pascal"
-                    [ "$nv_arch" = "volta" ] && gpu_gen="Volta"
-                    _msg "NVIDIA — Trixie + Backports" \
-                        "INCOMPATIBILITY DETECTED: Your NVIDIA ${gpu_gen} GPU\n\
-is NOT supported by the modern v590 driver.\n\n\
-To run NVIDIA safely on Debian 13 (Trixie), you MUST use\n\
-the official Debian v550 driver, which requires the\n\
-standard STABLE Kernel.\n\n\
-Forcing the stable driver path." 14 70
-                    if ! _install_nvidia_standard; then
-                        NVIDIA_DRIVER_MODE=""
-                        return 1
-                    fi
-                    NVIDIA_DRIVER_MODE="stable"
-                else
-                    _install_nvidia_standard
-                fi
-                ;;
-            turing | ampere | ada)
-                _install_nvidia_standard
-                ;;
-            *)
-                if [ "$(is_backports_kernel)" = "true" ]; then
-                    _install_nvidia_cuda_repo
-                else
-                    _install_nvidia_standard
-                fi
-                ;;
-            esac
-            ;;
-        590 | 595)
-            nv_arch=$(detect_nvidia_arch "$NVIDIA_GPU_DEVICE_ID")
-            if [ "$nv_arch" = "maxwell" ] || [ "$nv_arch" = "pascal" ] || [ "$nv_arch" = "legacy" ]; then
-                local gpu_gen="Kepler/Fermi"
-                [ "$nv_arch" = "maxwell" ] && gpu_gen="Maxwell"
-                [ "$nv_arch" = "pascal" ] && gpu_gen="Pascal"
-                _msg_red "NVIDIA — v${NVIDIA_SELECTED_VERSION}" \
-                    "Your NVIDIA ${gpu_gen} GPU is NOT supported by\nNVIDIA driver v${NVIDIA_SELECTED_VERSION}.\n\n\
-Only Turing, Ampere, Ada and Blackwell GPUs are supported.\n\n\
-No NVIDIA driver will be installed." 14 65
-                NVIDIA_DRIVER_MODE=""
-            else
-                if ! _enable_cuda_repo; then
-                    NVIDIA_DRIVER_MODE=""
-                    _msg "CUDA Repo — Error" "Failed to enable the official NVIDIA CUDA repository.\n\nNo NVIDIA driver was installed." 10 60
-                    return 1
-                fi
-                if _install_nvidia_cuda_repo "$NVIDIA_SELECTED_VERSION"; then
-                    NVIDIA_DRIVER_MODE="cuda-repo"
-                else
-                    NVIDIA_DRIVER_MODE=""
-                fi
+                _msg_red "CUDA Repo — Error" \
+                    "Failed to enable the official NVIDIA CUDA repository.\n\nNo NVIDIA driver was installed."
+                return 1
             fi
-            ;;
-        *)
-            _install_nvidia_standard
-            ;;
-        esac
+            if _install_nvidia_cuda_repo "$NVIDIA_SELECTED_VERSION"; then
+                NVIDIA_DRIVER_MODE="cuda-repo"
+            else
+                NVIDIA_DRIVER_MODE=""
+            fi
+        fi
     fi
 
     if [ -n "$NVIDIA_DRIVER_MODE" ]; then

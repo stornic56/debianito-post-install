@@ -251,3 +251,115 @@ EOF2
     [[ "$output" != *"value too large"* ]]
     [[ "$output" != *"valor demasiado grande"* ]]
 }
+
+# ── 7. branch registry (Debian 13) ───────────────────────────────────
+@test "every Trixie branch has complete metadata in the registry" {
+    local b
+    for b in "${NVIDIA_TRIXIE_BRANCHES[@]}"; do
+        [ -n "${NVIDIA_BRANCH_SOURCE[$b]:-}" ] || fail "missing source for $b"
+        [ -n "${NVIDIA_BRANCH_ARCH_GROUP[$b]:-}" ] || fail "missing arch group for $b"
+        [ -n "${NVIDIA_BRANCH_MODULE[$b]:-}" ] || fail "missing module flavour for $b"
+        [ -n "${NVIDIA_BRANCH_SUSPEND_NOTIFIER[$b]:-}" ] || fail "missing notifier flag for $b"
+        [ -n "${NVIDIA_BRANCH_LABEL[$b]:-}" ] || fail "missing label for $b"
+    done
+}
+
+@test "the registry keeps Debian 12 behaviour unchanged" {
+    # v550 stays on the Debian repository with the proprietary module;
+    # CUDA branches use the open module and the suspend notifier.
+    [ "${NVIDIA_BRANCH_SOURCE[550]}" = "debian" ]
+    [ "${NVIDIA_BRANCH_MODULE[550]}" = "proprietary" ]
+    [ "${NVIDIA_BRANCH_SUSPEND_NOTIFIER[550]}" = "0" ]
+    [ "${NVIDIA_BRANCH_MODULE[590]}" = "open" ]
+    [ "${NVIDIA_BRANCH_MODULE[595]}" = "open" ]
+}
+
+@test "_nvidia_family_group splits pre-Turing from Turing and newer" {
+    local f
+    for f in maxwell pascal volta; do
+        [ "$(_nvidia_family_group "$f")" = "pre_turing" ]
+    done
+    for f in turing ampere hopper ada blackwell; do
+        [ "$(_nvidia_family_group "$f")" = "turing_plus" ]
+    done
+    [ "$(_nvidia_family_group fermi)" = "unsupported" ]
+    [ "$(_nvidia_family_group kepler)" = "unsupported" ]
+    [ "$(_nvidia_family_group unknown)" = "unsupported" ]
+}
+
+@test "_nvidia_recommended_branch picks the proprietary branch for pre-Turing" {
+    local f
+    for f in maxwell pascal volta; do
+        [ "$(_nvidia_recommended_branch "$f")" = "550" ]
+    done
+    for f in turing ampere hopper ada blackwell; do
+        [ "$(_nvidia_recommended_branch "$f")" = "595" ]
+    done
+    [ -z "$(_nvidia_recommended_branch unknown)" ]
+}
+
+@test "_nvidia_branch_is_cuda distinguishes repository source" {
+    # The helper is boolean (no stdout): assert on exit status.
+    run _nvidia_branch_is_cuda 590
+    [ "$status" -eq 0 ]
+
+    run _nvidia_branch_is_cuda 595
+    [ "$status" -eq 0 ]
+
+    run _nvidia_branch_is_cuda 550
+    [ "$status" -ne 0 ]
+
+    run _nvidia_branch_is_cuda ""
+    [ "$status" -ne 0 ]
+}
+
+@test "v550 always installs the proprietary kernel module" {
+    NVIDIA_SELECTED_VERSION=550
+    NVIDIA_GPU_DEVICE_ID="13C0" # Maxwell: would pick open by family alone
+    _get_nvidia_arch_family() { echo "ada"; } # even a Turing+ family must not switch it
+    _confirm() { return 0; }
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/v550_install.log"
+        return 0
+    }
+    _verify_nvidia_dkms_build() { return 0; }
+    : >"$BATS_TMPDIR/v550_install.log"
+
+    run _install_nvidia_standard
+
+    grep -q 'nvidia-kernel-dkms' "$BATS_TMPDIR/v550_install.log"
+    ! grep -q 'nvidia-open-kernel-dkms' "$BATS_TMPDIR/v550_install.log"
+}
+
+# ── 8. v550 kernel compatibility ─────────────────────────────────────
+@test "_is_kernel_v550_incompatible allows the Debian 13 LTS kernel" {
+    ! _is_kernel_v550_incompatible "6.12.100+deb13-amd64"
+    ! _is_kernel_v550_incompatible "6.15.9-amd64"
+}
+
+@test "_is_kernel_v550_incompatible blocks 6.16+ and backports kernels" {
+    _is_kernel_v550_incompatible "6.16.0-amd64"
+    _is_kernel_v550_incompatible "6.19.1+bpo13-amd64"
+    _is_kernel_v550_incompatible "6.12.9+bpo-amd64"
+    _is_kernel_v550_incompatible "7.0.1-amd64"
+}
+
+# ── 9. registry lookups are safe for branches outside Trixie ─────────
+@test "registry accessors tolerate branches absent from the Trixie registry" {
+    # Bookworm uses 535/470, which are not registry entries.
+    run _nvidia_branch_module 535
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+
+    run _nvidia_branch_arch_group 535
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+
+    run _nvidia_branch_is_cuda 535
+    [ "$status" -ne 0 ]
+
+    # An empty branch must not trip an empty-array subscript either.
+    run _nvidia_branch_module ""
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
