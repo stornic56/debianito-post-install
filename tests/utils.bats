@@ -219,3 +219,51 @@ EOF2
     [[ "$output" == *"value=1"* ]]
     [[ "$output" == *"global=yes"* ]]
 }
+
+# ── _apt_invalidate_cache ───────────────────────────────
+@test "_ensure_apt_updated skips when the cache is warm" {
+    export APT_UPDATED=1
+    _require_network() { :; }
+    _ensure_time_synced() { :; }
+    # If apt-get were called, the mock log would record it.
+    : >"$MOCK_APT_LOG"
+
+    run _ensure_apt_updated
+
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"already refreshed"* ]]
+    [ ! -s "$MOCK_APT_LOG" ]
+}
+
+@test "_apt_invalidate_cache forces the next refresh" {
+    export APT_UPDATED=1
+    _require_network() { :; }
+    _ensure_time_synced() { :; }
+    : >"$MOCK_APT_LOG"
+
+    _apt_invalidate_cache
+    [ "$APT_UPDATED" -eq 0 ]
+
+    # Called directly (not via `run`): the subshell would hide the
+    # APT_UPDATED mutation this test exists to verify.  _mock_sudo
+    # delegates apt-get to the apt mock, so the host is never touched.
+    _ensure_apt_updated
+
+    [ "$APT_UPDATED" -eq 1 ]
+    grep -q 'apt-get update' "$MOCK_APT_LOG"
+}
+
+@test "APT_UPDATED is only set when apt-get update succeeds" {
+    export APT_UPDATED=0
+    _require_network() { :; }
+    _ensure_time_synced() { :; }
+    MOCK_APT_RC=100
+    export MOCK_APT_RC
+
+    # Direct call: the APT_UPDATED assignment must stay visible.
+    # BATS aborts the test body on a failing command, and this failure
+    # is the expected outcome.
+    _ensure_apt_updated || true
+
+    [ "$APT_UPDATED" -eq 0 ]
+}

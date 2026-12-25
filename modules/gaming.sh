@@ -7,18 +7,42 @@ source "${_GAMING_DIR}/steam.sh"
 source "${_GAMING_DIR}/heroic.sh"
 source "${_GAMING_DIR}/tools.sh"
 
-# Check if 'contrib' component is enabled; offer to add if missing
+# Enable the i386 foreign architecture when it is not already active.
+#
+# Adding an architecture adds new index files, so the session-wide
+# apt-update cache must be invalidated before asking for a refresh;
+# otherwise _ensure_apt_updated() reports "already refreshed" and apt
+# keeps serving x86_64-only indexes.
+_gaming_enable_i386_arch() {
+    if dpkg --print-foreign-architectures 2>/dev/null | grep -q i386; then
+        return 0
+    fi
+    echo -e "${YELLOW}Enabling i386 architecture (required by selection)...${NC}"
+    sudo dpkg --add-architecture i386
+    _apt_invalidate_cache
+    _ensure_apt_updated
+}
+
+# Check if 'contrib' component is enabled; offer to add if missing.
+#
+# Every path under ${APT_DIR:-/etc/apt} so the function can be exercised
+# against a fixture tree; production keeps using /etc/apt.
+#
+# Only Debian's own .sources files are edited. A third-party repository in
+# the same directory has no 'contrib' component, and appending it would
+# make apt reject the file on the next update.
 ensure_contrib_repo() {
+    local apt_dir="${APT_DIR:-/etc/apt}"
     local contrib_found=false
 
-    if [ -f /etc/apt/sources.list ]; then
-        if grep -Eq '^[^#]*\bcontrib\b' /etc/apt/sources.list 2>/dev/null; then
+    if [ -f "$apt_dir/sources.list" ]; then
+        if grep -Eq '^[^#]*\bcontrib\b' "$apt_dir/sources.list" 2>/dev/null; then
             contrib_found=true
         fi
     fi
 
-    if ! $contrib_found && [ -d /etc/apt/sources.list.d ]; then
-        if grep -qr 'Components:.*\bcontrib\b' /etc/apt/sources.list.d/*.sources 2>/dev/null; then
+    if ! $contrib_found && [ -d "$apt_dir/sources.list.d" ]; then
+        if grep -qr 'Components:.*\bcontrib\b' "$apt_dir/sources.list.d/"*.sources 2>/dev/null; then
             contrib_found=true
         fi
     fi
@@ -39,15 +63,18 @@ ensure_contrib_repo() {
             return 1
         fi
     else
-        if [ -f /etc/apt/sources.list ]; then
-            sudo cp /etc/apt/sources.list "/etc/apt/sources.list.backup.$(date +%Y%m%d_%H%M%S)"
+        if [ -f "$apt_dir/sources.list" ]; then
+            sudo cp "$apt_dir/sources.list" "$apt_dir/sources.list.backup.$(date +%Y%m%d_%H%M%S)"
             # Anchor to the space-delimited "main" component so mirror URLs
             # containing "main" (e.g. https://main.example.com) are untouched.
-            sudo sed -i -E '/^deb / { /\bcontrib\b/! s/ main([[:space:]]|$)/ main contrib\1/ }' /etc/apt/sources.list
+            sudo sed -i -E '/^deb / { /\bcontrib\b/! s/ main([[:space:]]|$)/ main contrib\1/ }' "$apt_dir/sources.list"
         fi
-        if [ -d /etc/apt/sources.list.d ]; then
-            for f in /etc/apt/sources.list.d/*.sources; do
+        if [ -d "$apt_dir/sources.list.d" ]; then
+            local f
+            for f in "$apt_dir/sources.list.d/"*.sources; do
                 [ -f "$f" ] || continue
+                # Debian-managed files only: URIs must point at debian.org.
+                grep -qE '^URIs:.*debian\.org' "$f" 2>/dev/null || continue
                 sudo sed -i '/^Components:/ { /contrib/! s/$/ contrib/ }' "$f"
             done
         fi
@@ -55,14 +82,17 @@ ensure_contrib_repo() {
 
     # Verify the component was actually added before reporting success
     local contrib_ok=false
-    [ -f /etc/apt/sources.list ] && grep -Eq '^[^#]*\bcontrib\b' /etc/apt/sources.list 2>/dev/null && contrib_ok=true
-    [ -d /etc/apt/sources.list.d ] && grep -qr 'Components:.*\bcontrib\b' /etc/apt/sources.list.d/*.sources 2>/dev/null && contrib_ok=true
-    [ -d /etc/apt/sources.list.d ] && grep -qrE '^[^#]*\bcontrib\b' /etc/apt/sources.list.d/*.list 2>/dev/null && contrib_ok=true
+    [ -f "$apt_dir/sources.list" ] && grep -Eq '^[^#]*\bcontrib\b' "$apt_dir/sources.list" 2>/dev/null && contrib_ok=true
+    [ -d "$apt_dir/sources.list.d" ] && grep -qr 'Components:.*\bcontrib\b' "$apt_dir/sources.list.d/"*.sources 2>/dev/null && contrib_ok=true
+    [ -d "$apt_dir/sources.list.d" ] && grep -qrE '^[^#]*\bcontrib\b' "$apt_dir/sources.list.d/"*.list 2>/dev/null && contrib_ok=true
     if ! $contrib_ok; then
         echo -e "${RED}Failed to enable contrib repository. Check your APT sources.${NC}"
         return 1
     fi
 
+    # contrib was just added: without a refresh apt has no index for the
+    # packages that live in it (steam-installer among them).
+    _apt_invalidate_cache
     _ensure_apt_updated
     echo -e "${GREEN}contrib repository enabled.${NC}"
     return 0
@@ -128,10 +158,8 @@ install_gaming() {
     fi
 
     # 3. Enable i386 architecture if needed
-    if $need_32bit && ! dpkg --print-foreign-architectures 2>/dev/null | grep -q i386; then
-        echo -e "${YELLOW}Enabling i386 architecture (required by selection)...${NC}"
-        sudo dpkg --add-architecture i386
-        _ensure_apt_updated
+    if $need_32bit; then
+        _gaming_enable_i386_arch
     fi
 
     # 4. Install 32-bit graphics drivers only if 32-bit is needed

@@ -123,6 +123,18 @@ export MODULES_DIR="${TEST_PROJECT_ROOT}/modules"
 # greps for a leading "ii", so the line prefix is what
 # matters — both are implemented faithfully anyway.
 _mock_dpkg() {
+    # Queries used by the gaming/architecture paths.
+    case "${1:-}" in
+        --print-foreign-architectures)
+            printf '%s\n' ${MOCK_DPKG_FOREIGN_ARCHS:-}
+            return 0
+            ;;
+        --add-architecture)
+            printf 'dpkg %s\n' "$*" >>"${MOCK_DPKG_LOG:-/dev/null}"
+            return 0
+            ;;
+    esac
+
     local pkg="${@: -1}"    # last argument
     local installed
     for installed in ${MOCK_DPKG_INSTALLED:-}; do
@@ -245,26 +257,53 @@ _mock_timedatectl() {
 # are stripped; the rest runs through env(1) so that
 # `sudo VAR=val cmd` prefixes work too.
 #
-# ⚠ WARNING: the command executes FOR REAL.  Only exercise
-# sudo code paths with benign commands (file copies, echo,
-# true, …).  Set MOCK_SUDO_DRY_RUN=1 to switch to
-# logging-only mode: the invocation is appended to
-# $MOCK_SUDO_LOG and the mock exits 0 without executing
-# anything — the safe choice for tests that touch
-# privileged code paths.
+# ⚠ WARNING: for commands NOT listed in PACKAGE_TOOLS the command
+# executes FOR REAL.  Only exercise those code paths with benign
+# commands (file copies, echo, true, …) that operate on fixture
+# directories.  Set MOCK_SUDO_DRY_RUN=1 to switch to logging-only
+# mode for everything.
+#
+# Package-management tools are ALWAYS delegated to their own mock, so
+# `sudo apt-get update` or `sudo dpkg --add-architecture i386` can never
+# reach the host's apt/dpkg (which would try to lock /var/lib/apt/lists
+# and pollute the machine).  File utilities (sed, cp, rm, mv, tee on
+# fixtures) keep running for real, because their effects are what the
+# fixture-based tests assert on.
 _mock_sudo() {
-    if [ "${MOCK_SUDO_DRY_RUN:-0}" = "1" ]; then
-        printf '%s\n' "$*" >>"${MOCK_SUDO_LOG:-/tmp/debianito-sudo-mock.log}"
-        return 0
-    fi
+    # Split off sudo's own flags and any VAR=value prefixes.
+    local -a env_assign=()
     while [ $# -gt 0 ]; do
         case "$1" in
             -*) shift ;;
+            *=*) env_assign+=("$1"); shift ;;
             *)  break ;;
         esac
     done
     [ $# -eq 0 ] && return 0    # e.g. `sudo -v`
-    env "$@"
+
+    local tool="$1"
+    case "$tool" in
+        apt | apt-get | dpkg | dpkg-query | dpkg-deb | tar | tee)
+            printf 'sudo %s\n' "$*" >>"${MOCK_SUDO_LOG:-/tmp/debianito-sudo-mock.log}"
+            if [ ${#env_assign[@]} -gt 0 ]; then
+                env "${env_assign[@]}" "$@"
+            else
+                "$@"
+            fi
+            return $?
+            ;;
+    esac
+
+    if [ "${MOCK_SUDO_DRY_RUN:-0}" = "1" ]; then
+        printf '%s\n' "$*" >>"${MOCK_SUDO_LOG:-/tmp/debianito-sudo-mock.log}"
+        return 0
+    fi
+
+    if [ ${#env_assign[@]} -gt 0 ]; then
+        env "${env_assign[@]}" "$@"
+    else
+        env "$@"
+    fi
 }
 
 # ── systemctl(8) ──────────────────────────────────────────────
@@ -314,9 +353,17 @@ _mock_apt() {
     return "$rc"
 }
 
-# apt-get(8) behaves exactly like apt(8) for these tests.
+# apt-get(8) behaves exactly like apt(8). The body is duplicated on
+# purpose: each mock is serialized into a standalone executable, so one
+# mock cannot call another (the callee would not exist in that script).
 _mock_apt_get() {
-    _mock_apt "$@"
+    printf 'apt-get %s\n' "$*" >>"${MOCK_APT_LOG:-/tmp/debianito-apt-mock.log}"
+    [ -n "${MOCK_APT_OUTPUT:-}" ] && printf '%s' "$MOCK_APT_OUTPUT"
+    local verb="${1:-}" var rc
+    var="MOCK_APT_RC_${verb^^}"
+    var="${var//-/_}"
+    rc="${!var:-${MOCK_APT_RC:-0}}"
+    return "$rc"
 }
 
 # ── tar(1) ───────────────────────────────────────────────────
@@ -381,6 +428,11 @@ mock_reset() {
 
     # apt(8) / tar(1)
     export MOCK_APT_RC="0"
+    export MOCK_DPKG_FOREIGN_ARCHS=""
+    MOCK_DPKG_LOG="$(mktemp)"
+    export MOCK_DPKG_LOG
+    # The session-wide apt-update cache must start clean in every test.
+    export APT_UPDATED=0
     export MOCK_APT_OUTPUT=""
     export MOCK_APT_LOG="$(mktemp)"
     unset MOCK_APT_RC_UPDATE MOCK_APT_RC_UPGRADE MOCK_APT_RC_INSTALL \

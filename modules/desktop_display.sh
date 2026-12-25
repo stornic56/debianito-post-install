@@ -179,6 +179,9 @@ configure_greetd() {
             if [ "$DEBIAN_VERSION" = "12" ]; then
                 if [ "$(is_backports_enabled)" != true ]; then
                     _write_deb822_backports "bookworm"
+                    # A brand-new .sources file is invisible until apt
+                    # refreshes its index.
+                    _apt_invalidate_cache
                     _ensure_apt_updated
                 fi
                 _run_cmd "greetd" "sudo apt install -y -t bookworm-backports tuigreet greetd" "Installing greetd + tuigreet..."

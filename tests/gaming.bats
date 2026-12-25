@@ -16,6 +16,9 @@ load test_helper.bash
 
 setup() {
     mock_reset
+    load_utils
+    # shellcheck source=/dev/null
+    source "${TEST_PROJECT_ROOT}/modules/gaming.sh"
     DEBIAN_VERSION=13
     DEBIAN_CODENAME=trixie
     GAMING_ROOT="$TEST_PROJECT_ROOT"
@@ -84,4 +87,84 @@ EOF
     "
 
     [ "$(echo "$output" | tr -d '[:space:]')" = "0" ]
+}
+
+# ── ensure_contrib_repo: contrib mutation must refresh apt ──────────
+@test "ensure_contrib_repo adds contrib to Debian sources and refreshes apt" {
+    export APT_UPDATED=1
+    export APT_DIR="$MOCK_APT_ROOT"
+    mkdir -p "$APT_DIR/sources.list.d"
+
+    # Debian's own deb822 file, without contrib.
+    cat >"$APT_DIR/sources.list.d/debian.sources" <<'SOURCES'
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie
+Components: main
+SOURCES
+
+    # A third-party repository in the same directory: must NOT be edited.
+    cat >"$APT_DIR/sources.list.d/thirdparty.sources" <<'SOURCES'
+Types: deb
+URIs: https://repo.example.com/apt
+Suites: stable
+Components: main
+SOURCES
+
+    _confirm() { return 0; }
+    _ensure_time_synced() { :; }
+    _require_network() { :; }
+    : >"$MOCK_APT_LOG"
+
+    ensure_contrib_repo
+
+    # contrib landed in Debian's file only
+    grep -q '^Components:.*contrib' "$APT_DIR/sources.list.d/debian.sources"
+    ! grep -q 'contrib' "$APT_DIR/sources.list.d/thirdparty.sources"
+
+    # the stale cache was invalidated and apt really refreshed
+    grep -q 'apt-get update' "$MOCK_APT_LOG"
+}
+
+@test "ensure_contrib_repo skips the refresh when contrib is already present" {
+    export APT_UPDATED=0
+    export APT_DIR="$MOCK_APT_ROOT"
+    mkdir -p "$APT_DIR/sources.list.d"
+    cat >"$APT_DIR/sources.list.d/debian.sources" <<'SOURCES'
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie
+Components: main contrib
+SOURCES
+    : >"$MOCK_APT_LOG"
+
+    ensure_contrib_repo
+
+    [ ! -s "$MOCK_APT_LOG" ]
+}
+
+# ── i386 architecture must refresh apt ──────────────────────────────
+@test "enabling i386 invalidates the cache and refreshes apt" {
+    export APT_UPDATED=1
+    export MOCK_DPKG_FOREIGN_ARCHS=""   # i386 not active yet
+    _ensure_time_synced() { :; }
+    _require_network() { :; }
+    : >"$MOCK_APT_LOG"
+
+    _gaming_enable_i386_arch
+
+    # dpkg --add-architecture reached the dpkg mock
+    grep -q 'add-architecture i386' "$MOCK_DPKG_LOG"
+    # and the index was refreshed despite the warm cache
+    grep -q 'apt-get update' "$MOCK_APT_LOG"
+}
+
+@test "i386 already active means no refresh" {
+    export APT_UPDATED=0
+    export MOCK_DPKG_FOREIGN_ARCHS="i386"
+    : >"$MOCK_APT_LOG"
+
+    _gaming_enable_i386_arch
+
+    [ ! -s "$MOCK_APT_LOG" ]
 }

@@ -269,6 +269,19 @@ _add_flathub_remote() {
 # ----------------------------------
 # APT update deduplication
 # ----------------------------------
+# Invalidate the "lists are fresh" cache.
+#
+# APT_UPDATED=1 means "the indexes apt currently uses were refreshed in
+# this session". That stops being true as soon as the configuration
+# changes: adding a component (contrib/non-free), adding an architecture
+# (i386) or writing a new .sources file all require a fresh index before
+# apt can resolve packages from them. Call this at every such mutation,
+# otherwise _ensure_apt_updated() skips the refresh and the subsequent
+# install fails with "no installation candidate".
+_apt_invalidate_cache() {
+    APT_UPDATED=0
+}
+
 # Runs `apt-get update` at most once per session. Subsequent calls bypass the
 # network refresh. Returns 0 on success, 1 if apt-get update fails.
 _ensure_apt_updated() {

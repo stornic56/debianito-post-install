@@ -328,6 +328,9 @@ _ensure_nonfree_repo() {
         return 1
     fi
 
+    # non-free was just added: the index must be rebuilt before apt can
+    # resolve packages from the new component.
+    _apt_invalidate_cache
     _ensure_apt_updated
     echo -e "${GREEN}non-free repository enabled.${NC}"
     return 0
