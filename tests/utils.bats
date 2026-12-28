@@ -62,22 +62,26 @@ wlan0 10.0.0.5/24"
 }
 
 # ── _get_pkg_version ────────────────────────────────────
-@test "_get_pkg_version parses the candidate from policy line 3" {
-    MOCK_APT_CACHE_POLICY_OUTPUT="curl:
-  Installed: 1.2.3-1
-  Candidate: 1.2.3"
-    run _get_pkg_version curl
+@test "_get_pkg_version returns the stable version, not the backports one" {
+    MOCK_APT_CACHE_MADISON_OUTPUT=" mesa-vulkan-drivers | 26.1.6-1~bpo13+1 | https://deb.debian.org/debian trixie-backports/main amd64 Packages
+ mesa-vulkan-drivers | 25.0.7-2+deb13u1 | https://deb.debian.org/debian trixie/main amd64 Packages"
+    run _get_pkg_version mesa-vulkan-drivers
     [ "$status" -eq 0 ]
-    [ "$output" = "1.2.3" ]
+    [ "$output" = "25.0.7-2+deb13u1" ]
+}
+
+@test "_get_pkg_version ignores a backports-only package" {
+    MOCK_APT_CACHE_MADISON_OUTPUT=" only-bpo | 26.1.6-1~bpo13+1 | https://deb.debian.org/debian trixie-backports/main amd64 Packages"
+    run _get_pkg_version only-bpo
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
 }
 
 @test "pkg_versions formats pkg-version pairs" {
-    MOCK_APT_CACHE_POLICY_OUTPUT="curl:
-  Installed: 1.2.3-1
-  Candidate: 1.2.3"
+    MOCK_APT_CACHE_MADISON_OUTPUT=" curl | 1.2.3-1 | https://deb.debian.org/debian trixie/main amd64 Packages"
     run pkg_versions curl
     [ "$status" -eq 0 ]
-    [ "$output" = "curl 1.2.3" ]
+    [ "$output" = "curl 1.2.3-1" ]
 }
 
 @test "pkg_versions shows (none) for a missing package" {
@@ -322,4 +326,45 @@ EOF2
     fi
 
     [ "$proceeded" = "false" ]
+}
+
+# ── _pkg_is_from_backports / _pkg_is_installed_stable ───
+@test "_pkg_is_from_backports is true for an installed backports version" {
+    # dpkg-query -W -f='${Status}\t${Version}\n' for a backports install
+    _dpkg_query() { printf 'install ok installed\t26.1.6-1~bpo13+1\n'; }
+    dpkg-query() { _dpkg_query; }
+
+    run _pkg_is_from_backports libgl1-mesa-dri:amd64
+    [ "$status" -eq 0 ]
+}
+
+@test "_pkg_is_from_backports is false for an installed stable version" {
+    dpkg-query() { printf 'install ok installed\t25.0.7-2+deb13u1\n'; }
+
+    run _pkg_is_from_backports libgl1-mesa-dri:amd64
+    [ "$status" -ne 0 ]
+}
+
+@test "_pkg_is_from_backports is false when only config-files remain" {
+    dpkg-query() { printf 'deinstall ok config-files\t26.1.6-1~bpo13+1\n'; }
+
+    run _pkg_is_from_backports libgl1-mesa-dri:amd64
+    [ "$status" -ne 0 ]
+}
+
+@test "_pkg_is_from_backports is false for a package that is not installed" {
+    dpkg-query() { return 1; }
+
+    run _pkg_is_from_backports libgl1-mesa-dri:amd64
+    [ "$status" -ne 0 ]
+}
+
+@test "_pkg_is_installed_stable is true for installed stable, false for backports" {
+    dpkg-query() { printf 'install ok installed\t25.0.7-2+deb13u1\n'; }
+    run _pkg_is_installed_stable libgl1-mesa-dri:amd64
+    [ "$status" -eq 0 ]
+
+    dpkg-query() { return 1; }
+    run _pkg_is_installed_stable libgl1-mesa-dri:amd64
+    [ "$status" -ne 0 ]
 }

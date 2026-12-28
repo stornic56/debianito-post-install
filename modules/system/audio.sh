@@ -105,11 +105,10 @@ _install_pipewire_standard() {
 
     # ── Resolve versions (needed for both installed and not-installed branches) ──
     local stable_ver=""
-    stable_ver=$(apt-cache policy pipewire-audio 2>/dev/null | awk 'NR==3 {print $2; exit}') || true
+    stable_ver=$(_get_pkg_version pipewire-audio || true)
     local bpo_ver=""
     if [ "$DEBIAN_VERSION" = "13" ] && [ "$(is_backports_enabled)" = "true" ]; then
-        bpo_ver=$(apt-cache madison pipewire-audio 2>/dev/null | \
-            grep "${DEBIAN_CODENAME}-backports" | awk '{print $3}' | head -1) || true
+        bpo_ver=$(_get_backports_version pipewire-audio || true)
     fi
 
     local pkg_check="pipewire-audio"

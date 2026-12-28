@@ -35,10 +35,9 @@ _install_amd_intel_stack() {
     if [ "$GPU_TYPE" = "unknown" ] || [ -z "$GPU_TYPE" ]; then
         local mesa_pkgs=(mesa-vulkan-drivers libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-va-drivers)
         local ref_ver
-        ref_ver=$(apt-cache policy mesa-vulkan-drivers 2>/dev/null | awk 'NR==3 {print $2; exit}')
+        ref_ver=$(_get_pkg_version mesa-vulkan-drivers)
         local ref_bpo_ver
-        ref_bpo_ver=$(apt-cache madison mesa-vulkan-drivers 2>/dev/null |
-            grep "${DEBIAN_CODENAME}-backports" | awk '{print $3}' | head -1 || true)
+        ref_bpo_ver=$(_get_backports_version mesa-vulkan-drivers || true)
         local comp_line="Components: Vulkan, OpenGL, GLX, EGL, VA-API (64-bit)"
 
         if [ -n "$ref_bpo_ver" ] && [ "$(is_backports_enabled)" == "true" ]; then

@@ -23,11 +23,65 @@ is_installed() {
 # Package version helpers
 # ----------------------------------
 
-# Get the stable version of a package from apt-cache policy
-# Returns: version string or "" if not found
+# Get the stable (non-backports) version of a package.
+#
+# Returns the highest version coming from the main archive: entries from
+# *-backports, anything carrying ~bpo, and non-version lines are skipped.
+# "Candidate:" from `apt-cache policy` is NOT used on purpose: once the
+# package is installed from backports, APT keeps the ~bpo version as the
+# candidate, so the Stable column of a dialog would show the backports
+# version too. Returns "" when no stable version exists.
 _get_pkg_version() {
     local pkg="$1"
-    apt-cache policy "$pkg" 2>/dev/null | awk 'NR==3 {print $2; exit}'
+    # Single awk: a grep -v chain would make the pipeline fail under
+    # `set -o pipefail` as soon as no stable entry exists.
+    apt-cache madison "$pkg" 2>/dev/null | awk '
+        { n = split($0, f, "|") }
+        n >= 2 {
+            ver = f[2]
+            gsub(/^[ \t]+|[ \t]+$/, "", ver)
+            if (ver == "") next
+            if (ver ~ /~bpo/) next
+            if (f[1] ~ /-backports/) next
+            if (f[3] ~ /-backports/) next
+            print ver
+            exit
+        }' 2>/dev/null
+}
+
+# True when a package is installed AND its installed version comes from
+# backports. Accepts an explicit arch spec (e.g. libgl1-mesa-dri:amd64).
+#
+# dpkg-query reports "deinstall ok config-files" for removed-but-listed
+# packages, so the status is checked, not just the presence of the package.
+_pkg_is_from_backports() {
+    local pkg="${1:-}"
+    [ -n "$pkg" ] || return 1
+    local out status version
+    out=$(dpkg-query -W -f='${Status}\t${Version}\n' "$pkg" 2>/dev/null) || return 1
+    status="${out%%$'\t'*}"
+    version="${out#*$'\t'}"
+    case "$status" in
+    *"install ok installed"*) ;;
+    *) return 1 ;;
+    esac
+    [[ "$version" == *~bpo* ]] && return 0
+    return 1
+}
+
+# True when a package is installed from the main archive (not backports).
+# Pairs with _pkg_is_from_backports to tell "installed from Stable" apart
+# from "not installed at all" (both return 1 from the backports helper).
+_pkg_is_installed_stable() {
+    local pkg="${1:-}"
+    [ -n "$pkg" ] || return 1
+    local out status
+    out=$(dpkg-query -W -f='${Status}\t${Version}\n' "$pkg" 2>/dev/null) || return 1
+    status="${out%%$'\t'*}"
+    case "$status" in
+    *"install ok installed"*) return 0 ;;
+    esac
+    return 1
 }
 
 # Format "pkg version" pairs for display in confirmation dialogs.
