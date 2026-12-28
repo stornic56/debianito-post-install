@@ -168,3 +168,95 @@ SOURCES
 
     [ ! -s "$MOCK_APT_LOG" ]
 }
+
+# ── _install_mesa_32bit: branch matched to the installed 64-bit Mesa ──
+# A Multi-Arch pair must come from the same branch, and the user already
+# chose 64-bit Mesa in the Graphics menu, so no dialog is shown when the
+# 64-bit package reveals the branch.
+@test "_install_mesa_32bit follows backports when 64-bit Mesa is from backports" {
+    export DEBIAN_VERSION=13 DEBIAN_CODENAME=trixie
+    is_backports_enabled() { echo "true"; }
+    _get_pkg_version() { echo "25.0.7-2+deb13u1"; }
+    _get_backports_version() { echo "26.1.6-1~bpo13+1"; }
+    apt-cache() { return 0; }
+    is_installed() { return 1; }                 # 32-bit not installed yet
+    _pkg_is_from_backports() { return 0; }       # 64-bit from backports
+    _pkg_is_installed_stable() { return 1; }
+    _confirm_custom() { echo "WHIPTAIL_CALLED"; return 0; }
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/mesa32.log"
+        return 0
+    }
+    : >"$BATS_TMPDIR/mesa32.log"
+
+    run _install_mesa_32bit
+
+    [[ "$output" != *"WHIPTAIL_CALLED"* ]]
+    grep -q -- '-t trixie-backports' "$BATS_TMPDIR/mesa32.log"
+}
+
+@test "_install_mesa_32bit follows Stable when 64-bit Mesa is from Stable" {
+    export DEBIAN_VERSION=13 DEBIAN_CODENAME=trixie
+    is_backports_enabled() { echo "true"; }
+    _get_pkg_version() { echo "25.0.7-2+deb13u1"; }
+    _get_backports_version() { echo "26.1.6-1~bpo13+1"; }
+    apt-cache() { return 0; }
+    is_installed() { return 1; }
+    _pkg_is_from_backports() { return 1; }
+    _pkg_is_installed_stable() { return 0; }     # 64-bit from stable
+    _confirm_custom() { echo "WHIPTAIL_CALLED"; return 0; }
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/mesa32.log"
+        return 0
+    }
+    : >"$BATS_TMPDIR/mesa32.log"
+
+    run _install_mesa_32bit
+
+    [[ "$output" != *"WHIPTAIL_CALLED"* ]]
+    ! grep -q -- '-t trixie-backports' "$BATS_TMPDIR/mesa32.log"
+}
+
+@test "_install_mesa_32bit asks when no 64-bit Mesa is installed" {
+    export DEBIAN_VERSION=13 DEBIAN_CODENAME=trixie
+    is_backports_enabled() { echo "true"; }
+    _get_pkg_version() { echo "25.0.7-2+deb13u1"; }
+    _get_backports_version() { echo "26.1.6-1~bpo13+1"; }
+    apt-cache() { return 0; }
+    is_installed() { return 1; }
+    _pkg_is_from_backports() { return 1; }       # nothing installed
+    _pkg_is_installed_stable() { return 1; }
+    _confirm_custom() { echo "WHIPTAIL_CALLED rc=0"; return 0; }
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/mesa32.log"
+        return 0
+    }
+    : >"$BATS_TMPDIR/mesa32.log"
+
+    run _install_mesa_32bit
+
+    [[ "$output" == *"WHIPTAIL_CALLED"* ]]
+    grep -q -- '-t trixie-backports' "$BATS_TMPDIR/mesa32.log"
+}
+
+@test "_install_mesa_32bit respects a Stable choice in the fallback dialog" {
+    export DEBIAN_VERSION=13 DEBIAN_CODENAME=trixie
+    is_backports_enabled() { echo "true"; }
+    _get_pkg_version() { echo "25.0.7-2+deb13u1"; }
+    _get_backports_version() { echo "26.1.6-1~bpo13+1"; }
+    apt-cache() { return 0; }
+    is_installed() { return 1; }
+    _pkg_is_from_backports() { return 1; }
+    _pkg_is_installed_stable() { return 1; }
+    # rc=1 is the "Stable" button: it must NOT add -t backports.
+    _confirm_custom() { return 1; }
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/mesa32.log"
+        return 0
+    }
+    : >"$BATS_TMPDIR/mesa32.log"
+
+    run _install_mesa_32bit
+
+    ! grep -q -- '-t trixie-backports' "$BATS_TMPDIR/mesa32.log"
+}

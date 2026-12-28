@@ -32,11 +32,10 @@ _install_mesa_32bit() {
     # ── Resolve versions for display ──
     local rep_pkg="${base_pkgs[0]}"
     local stable_ver=""
-    stable_ver=$(apt-cache policy "$rep_pkg" 2>/dev/null | awk 'NR==3 {print $2; exit}') || true
+    stable_ver=$(_get_pkg_version "$rep_pkg" || true)
     local bpo_ver=""
     if [ "$DEBIAN_VERSION" = "13" ] && [ "$(is_backports_enabled)" = "true" ]; then
-        bpo_ver=$(apt-cache madison "$rep_pkg" 2>/dev/null | \
-            grep "${DEBIAN_CODENAME}-backports" | awk '{print $3}' | head -1) || true
+        bpo_ver=$(_get_backports_version "$rep_pkg" || true)
     fi
 
     local check_pkg="libgl1-mesa-dri:i386"
@@ -61,8 +60,23 @@ _install_mesa_32bit() {
     fi
 
     # ── Not installed branch ──
+    #
+    # Match the 64-bit Mesa already on the system instead of asking again:
+    # a Multi-Arch pair must come from the same branch, and the user has
+    # already made this choice in the Graphics menu.
     local apt_target=""
-    if [ -n "$bpo_ver" ]; then
+    local mesa64_pkg="libgl1-mesa-dri:amd64"
+    if _pkg_is_from_backports "$mesa64_pkg"; then
+        echo -e "${CYAN}[INFO] Mesa 64-bit is installed from backports; matching branch for 32-bit.${NC}"
+        apt_target="-t ${DEBIAN_CODENAME}-backports"
+    elif _pkg_is_installed_stable "$mesa64_pkg"; then
+        echo -e "${CYAN}[INFO] Mesa 64-bit is installed from Stable; matching branch for 32-bit.${NC}"
+    elif _pkg_is_from_backports "mesa-vulkan-drivers:amd64"; then
+        echo -e "${CYAN}[INFO] Mesa 64-bit (vulkan) is installed from backports; matching branch for 32-bit.${NC}"
+        apt_target="-t ${DEBIAN_CODENAME}-backports"
+    elif _pkg_is_installed_stable "mesa-vulkan-drivers:amd64"; then
+        echo -e "${CYAN}[INFO] Mesa 64-bit (vulkan) is installed from Stable; matching branch for 32-bit.${NC}"
+    elif [ -n "$bpo_ver" ]; then
         local msg="Backports repository is enabled.\n\n"
         msg+="Available versions for Mesa 32-bit:\n"
         msg+="  - Stable:   v${stable_ver:-unknown}\n"
