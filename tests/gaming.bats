@@ -260,3 +260,93 @@ SOURCES
 
     ! grep -q -- '-t trixie-backports' "$BATS_TMPDIR/mesa32.log"
 }
+
+# ── install_lutris: Multi-Arch target aligned with the 64-bit stack ──
+@test "install_lutris uses Stable target when 64-bit graphics are stable" {
+    export DEBIAN_CODENAME=trixie
+    dpkg() { echo "i386"; }              # architecture list
+    is_backports_enabled() { echo "true"; }
+    _pkg_is_from_backports() { return 1; }
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/lutris.log"
+        return 0
+    }
+    : >"$BATS_TMPDIR/lutris.log"
+
+    run install_lutris
+
+    grep -q 'apt install -y lutris wine64 wine32:i386' "$BATS_TMPDIR/lutris.log"
+    ! grep -q -- '-t trixie-backports' "$BATS_TMPDIR/lutris.log"
+}
+
+@test "install_lutris targets backports when libwayland-egl1 is from backports" {
+    export DEBIAN_CODENAME=trixie
+    dpkg() { echo "i386"; }
+    is_backports_enabled() { echo "true"; }
+    _pkg_is_from_backports() {
+        case "$1" in libwayland-egl1:amd64) return 0 ;; *) return 1 ;; esac
+    }
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/lutris.log"
+        return 0
+    }
+    : >"$BATS_TMPDIR/lutris.log"
+
+    run install_lutris
+
+    grep -q -- '-t trixie-backports' "$BATS_TMPDIR/lutris.log"
+    grep -q 'wine32:i386' "$BATS_TMPDIR/lutris.log"
+}
+
+@test "install_lutris targets backports when libgl1-mesa-dri is from backports (bookworm)" {
+    export DEBIAN_CODENAME=bookworm
+    dpkg() { echo "i386"; }
+    is_backports_enabled() { echo "true"; }
+    _pkg_is_from_backports() {
+        case "$1" in libgl1-mesa-dri:amd64) return 0 ;; *) return 1 ;; esac
+    }
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/lutris.log"
+        return 0
+    }
+    : >"$BATS_TMPDIR/lutris.log"
+
+    run install_lutris
+
+    grep -q -- '-t bookworm-backports' "$BATS_TMPDIR/lutris.log"
+    grep -q 'wine32:i386' "$BATS_TMPDIR/lutris.log"
+}
+
+@test "install_lutris does not pass -t when backports repo is disabled" {
+    export DEBIAN_CODENAME=trixie
+    dpkg() { echo "i386"; }
+    is_backports_enabled() { echo "false"; }   # repo disabled
+    _pkg_is_from_backports() { return 0; }     # leftover ~bpo package
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/lutris.log"
+        return 0
+    }
+    : >"$BATS_TMPDIR/lutris.log"
+
+    run install_lutris
+
+    ! grep -q -- '-t trixie-backports' "$BATS_TMPDIR/lutris.log"
+    grep -q 'apt install -y lutris wine64 wine32:i386' "$BATS_TMPDIR/lutris.log"
+}
+
+@test "install_lutris omits wine32:i386 when i386 is not enabled" {
+    export DEBIAN_CODENAME=trixie
+    dpkg() { echo ""; }                         # no i386
+    is_backports_enabled() { echo "true"; }
+    _pkg_is_from_backports() { return 1; }
+    _run_cmd() {
+        printf '%s\n' "$2" >>"$BATS_TMPDIR/lutris.log"
+        return 0
+    }
+    : >"$BATS_TMPDIR/lutris.log"
+
+    run install_lutris
+
+    grep -q 'apt install -y lutris wine64' "$BATS_TMPDIR/lutris.log"
+    ! grep -q 'wine32' "$BATS_TMPDIR/lutris.log"
+}

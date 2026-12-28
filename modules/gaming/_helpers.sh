@@ -92,6 +92,27 @@ _install_mesa_32bit() {
     echo -e "${GREEN}Mesa 32-bit libraries installed.${NC}"
 }
 
+# True when an i386 install must be told to target backports.
+#
+# A Multi-Arch: same pair (libwayland-egl1, libwayland-client0,
+# libgl1-mesa-dri, ...) must carry the same version on amd64 and i386. If
+# the 64-bit half was installed from backports, installing the 32-bit half
+# from stable alone cannot satisfy the pair, so apt has to be allowed to
+# pull the ~bpo version for it.
+#
+# The backports repository must still be enabled: a leftover ~bpo package
+# with the repo disabled would make `apt -t <codename>-backports` fail with
+# "invalid Default-Release".
+_gaming_needs_backports_target() {
+    [ "$(is_backports_enabled)" = "true" ] || return 1
+    local p
+    for p in "libwayland-egl1:amd64" "libgl1-mesa-dri:amd64" "mesa-vulkan-drivers:amd64" \
+        "libwayland-client0:amd64"; do
+        _pkg_is_from_backports "$p" && return 0
+    done
+    return 1
+}
+
 apt_cache_exists() {
     apt-cache show "$1" >/dev/null 2>&1
 }

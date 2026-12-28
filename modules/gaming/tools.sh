@@ -20,9 +20,18 @@ install_goverlay() {
 install_lutris() {
     local pkgs="lutris wine64"
     if dpkg --print-foreign-architectures 2>/dev/null | grep -q i386; then
-        pkgs+=" wine32"
+        pkgs+=" wine32:i386"
     fi
-    _run_cmd "Lutris" "sudo apt install -y $pkgs" "Installing Lutris + Wine..."
+    # Match the 64-bit graphics stack branch: wine32:i386 pulls
+    # libwayland-egl1:i386, which is Multi-Arch: same and must carry the
+    # same version as the installed amd64 half.
+    if _gaming_needs_backports_target; then
+        _run_cmd "Lutris" \
+            "sudo apt install -y -t ${DEBIAN_CODENAME}-backports $pkgs" \
+            "Installing Lutris + Wine (backports target)..."
+    else
+        _run_cmd "Lutris" "sudo apt install -y $pkgs" "Installing Lutris + Wine..."
+    fi
 }
 
 install_openrgb() {
