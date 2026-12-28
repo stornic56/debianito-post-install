@@ -350,3 +350,47 @@ SOURCES
     grep -q 'apt install -y lutris wine64' "$BATS_TMPDIR/lutris.log"
     ! grep -q 'wine32' "$BATS_TMPDIR/lutris.log"
 }
+
+# ── install_mangohud: same Multi-Arch alignment ──────────────────────
+@test "install_mangohud uses Stable target when 64-bit stack is stable" {
+    export DEBIAN_CODENAME=trixie
+    dpkg() { echo "i386"; }
+    is_backports_enabled() { echo "true"; }
+    _pkg_is_from_backports() { return 1; }
+    _run_cmd() { printf '%s\n' "$2" >>"$BATS_TMPDIR/mangohud.log"; return 0; }
+    : >"$BATS_TMPDIR/mangohud.log"
+
+    run install_mangohud
+
+    grep -q 'apt install -y mangohud mangohud:i386' "$BATS_TMPDIR/mangohud.log"
+    ! grep -q -- '-t trixie-backports' "$BATS_TMPDIR/mangohud.log"
+}
+
+@test "install_mangohud targets backports when libwayland-client0 is from backports" {
+    export DEBIAN_CODENAME=trixie
+    dpkg() { echo "i386"; }
+    is_backports_enabled() { echo "true"; }
+    _pkg_is_from_backports() {
+        case "$1" in libwayland-client0:amd64) return 0 ;; *) return 1 ;; esac
+    }
+    _run_cmd() { printf '%s\n' "$2" >>"$BATS_TMPDIR/mangohud.log"; return 0; }
+    : >"$BATS_TMPDIR/mangohud.log"
+
+    run install_mangohud
+
+    grep -q -- '-t trixie-backports' "$BATS_TMPDIR/mangohud.log"
+    grep -q 'mangohud:i386' "$BATS_TMPDIR/mangohud.log"
+}
+
+@test "install_mangohud does not pass -t when backports repo is disabled" {
+    export DEBIAN_CODENAME=trixie
+    dpkg() { echo "i386"; }
+    is_backports_enabled() { echo "false"; }
+    _pkg_is_from_backports() { return 0; }
+    _run_cmd() { printf '%s\n' "$2" >>"$BATS_TMPDIR/mangohud.log"; return 0; }
+    : >"$BATS_TMPDIR/mangohud.log"
+
+    run install_mangohud
+
+    ! grep -q -- '-t trixie-backports' "$BATS_TMPDIR/mangohud.log"
+}

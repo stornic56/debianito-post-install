@@ -3,10 +3,18 @@
 
 install_mangohud() {
     local pkgs="mangohud"
-    if dpkg --print-foreign-architectures | grep -q i386; then
+    if dpkg --print-foreign-architectures 2>/dev/null | grep -q i386; then
         pkgs+=" mangohud:i386"
     fi
-    _run_cmd "MangoHud" "sudo apt install -y $pkgs" "Installing MangoHud (64 + 32-bit)..."
+    # mangohud:i386 pulls libwayland-client0:i386, Multi-Arch: same with
+    # the amd64 half: same branch alignment as Lutris/Wine.
+    if _gaming_needs_backports_target; then
+        _run_cmd "MangoHud" \
+            "sudo apt install -y -t ${DEBIAN_CODENAME}-backports $pkgs" \
+            "Installing MangoHud (64 + 32-bit, backports target)..."
+    else
+        _run_cmd "MangoHud" "sudo apt install -y $pkgs" "Installing MangoHud (64 + 32-bit)..."
+    fi
 }
 
 install_gamemode() {
