@@ -267,3 +267,59 @@ EOF2
 
     [ "$APT_UPDATED" -eq 0 ]
 }
+
+# ── _confirm_custom exit status ─────────────────────────
+# _confirm_custom used to end in `|| true`, so it always returned 0 and every
+# caller read "No" as "Yes". These tests pin the real whiptail semantics:
+# 0 = Yes, 1 = No, 255 = Esc.
+@test "_confirm_custom returns 0 when whiptail answers Yes" {
+    export MOCK_WHIPTAIL_RC=0
+
+    run _confirm_custom "Title" "text" "Yes" "No" 10 60
+
+    [ "$status" -eq 0 ]
+}
+
+@test "_confirm_custom returns 1 when whiptail answers No" {
+    export MOCK_WHIPTAIL_RC=1
+
+    run _confirm_custom "Title" "text" "Backports" "Stable" 10 60
+
+    [ "$status" -eq 1 ]
+}
+
+@test "_confirm_custom returns 255 when whiptail is cancelled with Esc" {
+    export MOCK_WHIPTAIL_RC=255
+
+    run _confirm_custom "Title" "text" "Yes" "No" 10 60
+
+    [ "$status" -eq 255 ]
+}
+
+@test "answering No selects the non-backports branch in a real caller" {
+    # Mirrors the Mesa/Firmware pattern: `if _confirm_custom ...; then backports`.
+    export MOCK_WHIPTAIL_RC=1
+    local target=""
+
+    if _confirm_custom "Mesa" "text" "Backports" "Stable" 10 60; then
+        target="backports"
+    else
+        target="stable"
+    fi
+
+    [ "$target" = "stable" ]
+}
+
+@test "answering Abort actually aborts an NVIDIA install" {
+    # nvidia.sh guards with `if ! _confirm_custom ...; then abort`.
+    export MOCK_WHIPTAIL_RC=1
+    local proceeded=false
+
+    if ! _confirm_custom "NVIDIA — v595" "warn" "Proceed" "Abort" 18 70; then
+        : # aborted
+    else
+        proceeded=true
+    fi
+
+    [ "$proceeded" = "false" ]
+}

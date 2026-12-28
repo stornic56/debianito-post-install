@@ -20,8 +20,10 @@ _confirm_custom() {
     shift 4
     local height="${1:-20}"
     local width="${2:-78}"
+    # The exit status is meaningful: 0 = Yes, 1 = No, 255 = Esc.
+    # Do not swallow it, or every caller would read "No" as "Yes".
     whiptail --title "$title" --yes-button "$yes_btn" --no-button "$no_btn" \
-        --yesno "$text" "$height" "$width" || true
+        --yesno "$text" "$height" "$width"
 }
 
 _msg() {
