@@ -2,13 +2,7 @@
 # jellyfin.sh — Jellyfin Media Server installation (extrepo)
 
 _enable_jellyfin_repo() {
-    if [ ! -f /etc/apt/sources.list.d/extrepo_jellyfin.sources ]; then
-        if ! command -v extrepo &>/dev/null; then
-            _run_cmd "extrepo" "sudo apt install -y extrepo" "Installing extrepo..."
-        fi
-        _run_cmd "Jellyfin" "sudo extrepo enable jellyfin" "Enabling Jellyfin repository..."
-    fi
-    _ensure_apt_updated
+    _enable_extrepo jellyfin "Jellyfin"
 }
 
 install_jellyfin() {

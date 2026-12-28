@@ -2,11 +2,7 @@
 # communication.sh — Signal, Telegram, HexChat
 
 _install_signal() {
-    _ensure_extrepo
-    if [ ! -f /etc/apt/sources.list.d/extrepo_signal.sources ]; then
-        _run_cmd "Signal" "sudo extrepo enable signal" "Enabling Signal repository..."
-    fi
-    _ensure_apt_updated
+    _enable_extrepo signal "Signal" || return 1
     if ! is_installed "signal-desktop"; then
         _run_cmd "Signal" "sudo apt install -y signal-desktop" "Installing Signal..."
         echo -e "${GREEN}Signal installed.${NC}"

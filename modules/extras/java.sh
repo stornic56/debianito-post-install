@@ -3,14 +3,7 @@
 # License GPL v3
 
 _enable_temurin_repo() {
-    if [ -f /etc/apt/sources.list.d/extrepo_temurin.sources ]; then
-        return 0
-    fi
-    if ! command -v extrepo &>/dev/null; then
-        _run_cmd "extrepo" "sudo apt install -y extrepo" "Installing extrepo..."
-    fi
-    _run_cmd "Temurin" "sudo extrepo enable temurin" "Enabling Adoptium Temurin repository..."
-    _ensure_apt_updated
+    _enable_extrepo temurin "Temurin"
 }
 
 install_minecraft_java() {
@@ -25,7 +18,7 @@ install_minecraft_java() {
         echo "No Java version selected."
         return
     }
-    _enable_temurin_repo
+    _enable_temurin_repo || return 1
     local cleaned
     cleaned=$(echo "$choices" | tr -d '"')
     # BH-004: Convert to array to avoid word splitting and injection.
@@ -57,7 +50,7 @@ _install_dev_java() {
         echo "No JDK version selected."
         return
     }
-    _enable_temurin_repo
+    _enable_temurin_repo || return 1
     _run_install "temurin-${ver}-jdk"
 }
 

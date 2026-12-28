@@ -4,13 +4,7 @@
 
 # ── OnlyOffice ──
 _enable_onlyoffice_repo() {
-    if [ ! -f /etc/apt/sources.list.d/extrepo_onlyoffice-desktopeditors.sources ]; then
-        if ! command -v extrepo &>/dev/null; then
-            _run_cmd "extrepo" "sudo apt install -y extrepo" "Installing extrepo..."
-        fi
-        _run_cmd "OnlyOffice" "sudo extrepo enable onlyoffice-desktopeditors" "Enabling OnlyOffice repository..."
-    fi
-    _ensure_apt_updated
+    _enable_extrepo onlyoffice-desktopeditors "OnlyOffice"
 }
 
 install_onlyoffice() {
@@ -32,11 +26,7 @@ install_joplin() {
         _msg "Joplin" "Joplin via extrepo is only available on\nDebian 12 (Bookworm) and 13 (Trixie)." 10 60
         return 1
     fi
-    _ensure_extrepo
-    if [ ! -f /etc/apt/sources.list.d/extrepo_joplin.sources ]; then
-        _run_cmd "Joplin" "sudo extrepo enable joplin" "Enabling Joplin repository..."
-    fi
-    _ensure_apt_updated
+    _enable_extrepo joplin "Joplin" || return 1
     if ! is_installed "joplin"; then
         _run_cmd "Joplin" "sudo apt install -y joplin" "Installing Joplin..."
         echo -e "${GREEN}Joplin installed.${NC}"

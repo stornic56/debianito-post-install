@@ -95,13 +95,7 @@ _cat_programming() {
 }
 
 _enable_vscodium_repo() {
-    if [ ! -f /etc/apt/sources.list.d/extrepo_vscodium.sources ]; then
-        if ! command -v extrepo &>/dev/null; then
-            _run_cmd "extrepo" "sudo apt install -y extrepo" "Installing extrepo..."
-        fi
-        _run_cmd "VSCodium" "sudo extrepo enable vscodium" "Enabling VSCodium repository..."
-    fi
-    _ensure_apt_updated
+    _enable_extrepo vscodium "VSCodium"
 }
 
 install_vscodium() {

@@ -3,18 +3,11 @@
 # extrepo-powered: mozilla, floorp, palemoon, librewolf, tailscale, mullvad, protonvpn
 # firefox-esr from Debian repos (with locale auto-detect)
 
-# ── Helpers extrepo ──
-_ensure_extrepo() {
-    if ! command -v extrepo &>/dev/null; then
-        _run_cmd "extrepo" "sudo apt install -y extrepo" "Installing extrepo..."
-    fi
-}
-
 _enable_mozilla_repo() {
-    if [ ! -f /etc/apt/sources.list.d/extrepo_mozilla.sources ]; then
-        _ensure_extrepo
-        _run_cmd "Mozilla" "sudo extrepo enable mozilla" "Enabling Mozilla repository..."
-    fi
+    local rc=0
+    _enable_extrepo mozilla "Mozilla" || rc=1
+    # Mozilla's own APT pinning is set up regardless of who enabled the
+    # repo, so it stays outside the helper.
     if [ ! -f /etc/apt/preferences.d/mozilla ]; then
         sudo tee /etc/apt/preferences.d/mozilla >/dev/null <<'EOF'
 Package: *
@@ -22,15 +15,11 @@ Pin: origin packages.mozilla.org
 Pin-Priority: 1000
 EOF
     fi
-    _ensure_apt_updated
+    return $rc
 }
 
 _enable_floorp_repo() {
-    if [ ! -f /etc/apt/sources.list.d/extrepo_floorp.sources ]; then
-        _ensure_extrepo
-        _run_cmd "Floorp" "sudo extrepo enable floorp" "Enabling Floorp repository..."
-    fi
-    _ensure_apt_updated
+    _enable_extrepo floorp "Floorp"
 }
 
 install_palemoon() {
@@ -55,12 +44,8 @@ install_palemoon() {
 
     _msg "Pale Moon" "CPU detected: ${cpu_label} support.\n\nEnabling optimized repository:\n  ${REPO_PALEMOON}" 10 60
 
-    if ls /etc/apt/sources.list.d/extrepo_palemoon_*.sources &>/dev/null; then
-        echo "Pale Moon repository already enabled."
-    else
-        _ensure_extrepo
-        _run_cmd "Pale Moon" "sudo extrepo enable ${REPO_PALEMOON}" "Enabling ${REPO_PALEMOON}..."
-        _ensure_apt_updated
+    if _enable_extrepo "$REPO_PALEMOON" "Pale Moon"; then
+        [ -f "/etc/apt/sources.list.d/extrepo_${REPO_PALEMOON}.sources" ] || true
     fi
 
     if ! is_installed "palemoon"; then
@@ -72,37 +57,19 @@ install_palemoon() {
 }
 
 _enable_librewolf_repo() {
-    if [ ! -f /etc/apt/sources.list.d/extrepo_librewolf.sources ]; then
-        _ensure_extrepo
-        _run_cmd "LibreWolf" "sudo extrepo enable librewolf" "Enabling LibreWolf repository..."
-    fi
-    _ensure_apt_updated
+    _enable_extrepo librewolf "LibreWolf"
 }
 
 _enable_tailscale_repo() {
-    if [ ! -f /etc/apt/sources.list.d/extrepo_tailscale.sources ]; then
-        _ensure_extrepo
-        _run_cmd "Tailscale" "sudo extrepo enable tailscale" "Enabling Tailscale repository..."
-    fi
-    _ensure_apt_updated
+    _enable_extrepo tailscale "Tailscale"
 }
 
 _enable_mullvad_repo() {
-    if [ ! -f /etc/apt/sources.list.d/extrepo_mullvad.sources ]; then
-        _ensure_extrepo
-        _run_cmd "Mullvad" "sudo extrepo enable mullvad" "Enabling Mullvad repository..."
-    fi
-    _ensure_apt_updated
+    _enable_extrepo mullvad "Mullvad"
 }
 
 install_protonvpn() {
-    if [ ! -f /etc/apt/sources.list.d/extrepo_protonvpn.sources ]; then
-        _ensure_extrepo
-        _run_cmd "ProtonVPN" "sudo extrepo enable protonvpn stable" "Enabling ProtonVPN repository (stable suite)..."
-        _ensure_apt_updated
-    else
-        echo "ProtonVPN repository already enabled."
-    fi
+    _enable_extrepo protonvpn "ProtonVPN" || return 1
 
     if ! is_installed "proton-vpn-gtk-app"; then
         _msg "ProtonVPN" "Installing Proton VPN GTK client\nfrom the official Proton repository." 10 60
