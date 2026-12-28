@@ -107,7 +107,7 @@ _install_pipewire_standard() {
     local stable_ver=""
     stable_ver=$(_get_pkg_version pipewire-audio || true)
     local bpo_ver=""
-    if [ "$DEBIAN_VERSION" = "13" ] && [ "$(is_backports_enabled)" = "true" ]; then
+    if backports_supported && [ "$(is_backports_enabled)" = "true" ]; then
         bpo_ver=$(_get_backports_version pipewire-audio || true)
     fi
 

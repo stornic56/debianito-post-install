@@ -177,7 +177,7 @@ _write_deb822_backports() {
 
 _remove_deb822_backports() {
     local codename="$1"
-    local bp_file="/etc/apt/sources.list.d/debian-backports.sources"
+    local bp_file="${APT_DIR:-/etc/apt}/sources.list.d/debian-backports.sources"
 
     if [ -f "$bp_file" ]; then
         if _confirm "Remove Backports" "Remove ${bp_file}?"; then
@@ -271,7 +271,7 @@ _write_classic_backports() {
 
 _remove_classic_backports() {
     local codename="$1"
-    local bp_file="/etc/apt/sources.list.d/debian-backports.list"
+    local bp_file="${APT_DIR:-/etc/apt}/sources.list.d/debian-backports.list"
 
     if [ -f "$bp_file" ]; then
         if _confirm "Remove Backports" "Remove ${bp_file}?"; then
@@ -306,21 +306,29 @@ configure_repos() {
     while true; do
         local repo_choice
 
-        if [ "$DEBIAN_CODENAME" = "sid" ]; then
-            repo_choice=$(_menu "Configure Repositories" \
-                "Select an option:" $TUI_ALTO $TUI_ANCHO 6 \
-                "1" "Enable Contrib & Non-Free Components" \
-                "2" "Migrate traditional sources.list to DEB822 format" \
-                "3" "Back to main menu")
-        else
-            repo_choice=$(_menu "Configure Repositories" \
-                "Select an option:" $TUI_ALTO $TUI_ANCHO 6 \
-                "1" "Enable Contrib & Non-Free Components" \
-                "2" "Migrate traditional sources.list to DEB822 format" \
-                "3" "Setup/Update Backports repositories" \
-                "4" "[ADVANCED] Upgrade system branch (Testing / SID)" \
-                "5" "Back to main menu")
+        # Backports option depends on the release lifecycle:
+        #   supported                 -> enable/update
+        #   not supported + present   -> removal only (EOL cleanup)
+        #   not supported + absent    -> hidden
+        local bp_supported=false bp_present=false
+        backports_supported && bp_supported=true
+        [ "$(is_backports_enabled)" = "true" ] && bp_present=true
+
+        local -a menu_args=()
+        menu_args+=("1" "Enable Contrib & Non-Free Components")
+        menu_args+=("2" "Migrate traditional sources.list to DEB822 format")
+        if $bp_supported; then
+            menu_args+=("3" "Setup/Update Backports repositories")
+        elif $bp_present; then
+            menu_args+=("3" "Remove EOL Backports repository")
         fi
+        if [ "$DEBIAN_CODENAME" != "sid" ]; then
+            menu_args+=("4" "[ADVANCED] Upgrade system branch (Testing / SID)")
+        fi
+        menu_args+=("5" "Back to main menu")
+
+        repo_choice=$(_menu "Configure Repositories" \
+            "Select an option:" $TUI_ALTO $TUI_ANCHO 6 "${menu_args[@]}")
 
         [ -z "$repo_choice" ] && break
         clear
@@ -328,13 +336,7 @@ configure_repos() {
         case "$repo_choice" in
         1) _repos_enable_components ;;
         2) _repos_migrate_format ;;
-        3)
-            if [ "$DEBIAN_CODENAME" = "sid" ]; then
-                break
-            else
-                _repos_setup_backports
-            fi
-            ;;
+        3) _repos_setup_backports ;;
         4) _branch_migration || true ;;
         5) break ;;
         esac
@@ -607,6 +609,38 @@ _repos_setup_backports() {
     echo "Backports are currently $bp_status."
 
     local enable_backports=false
+    if ! backports_supported; then
+        # This release has no live backports archive (EOL). Only allow
+        # removing an existing configuration; never rewrite or create one.
+        if [ "$bp_status" != "enabled" ]; then
+            _msg "Backports" "Backports are not available for Debian ${DEBIAN_VERSION:-unknown}.\n\nThe archive has reached end of life.\nNo changes were made." 12 65
+            _pause
+            return
+        fi
+        if ! _confirm "Backports" "Backports are no longer supported on Debian ${DEBIAN_VERSION:-unknown}.\n\nRemove the existing backports repository configuration?" 14 70; then
+            echo "Keeping the existing backports configuration."
+            _pause
+            return
+        fi
+        enable_backports=false
+        # Skip the generic confirm below: removal was already confirmed.
+        backup_current_repos
+        if [ "$current_format" = "deb822" ]; then
+            _remove_deb822_backports "$DEBIAN_CODENAME" || true
+        else
+            _remove_classic_backports "$DEBIAN_CODENAME" || true
+        fi
+        if _run_cmd "APT Update" "sudo apt update" "Updating package lists..."; then
+            cleanup_repo_backup
+            echo -e "${GREEN}EOL backports repository removed.${NC}"
+        else
+            restore_previous_repos
+            echo -e "${RED}apt update failed. Backup restored.${NC}"
+        fi
+        _pause
+        return
+    fi
+
     if _confirm "Backports" "Do you want to enable the official Debian Backports repository?\n\n\
 Backports provides newer, selectively updated packages from the next Debian testing branch, recompiled to run stably on your current system.\n
 Answer NO to disable or remove backports if they are currently enabled." 16 70; then

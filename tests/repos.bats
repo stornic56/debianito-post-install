@@ -136,3 +136,73 @@ teardown() {
     [[ "$output" != *"CLEANED"* ]]
     [[ "$output" == *"apt update failed"* ]]
 }
+
+# ── backports gating (EOL on Bookworm) ───────────────────────────────
+@test "_repos_setup_backports on Debian 12 without backports writes nothing" {
+    DEBIAN_VERSION=12
+    DEBIAN_CODENAME=bookworm
+    detect_repo_format() { echo "classic"; }
+    detect_backports_status() { return 1; }
+    detect_backports_location() { echo "none"; }
+    _msg() { :; }
+    _pause() { :; }
+    _confirm() { return 0; }
+
+    run _repos_setup_backports
+
+    [ "$status" -eq 0 ]
+    [ ! -f "$APT_DIR/sources.list.d/debian-backports.sources" ]
+    [ ! -f "$APT_DIR/sources.list.d/debian-backports.list" ]
+}
+
+@test "_repos_setup_backports on Debian 12 with EOL backports removes it, never re-enables" {
+    DEBIAN_VERSION=12
+    DEBIAN_CODENAME=bookworm
+    printf 'deb http://deb.debian.org/debian bookworm-backports main\n' \
+        >"$APT_DIR/sources.list.d/debian-backports.list"
+    detect_repo_format() { echo "classic"; }
+    detect_backports_status() { return 0; }
+    detect_backports_location() { echo "standalone-classic"; }
+    _msg() { :; }
+    _pause() { :; }
+    _confirm() { return 0; }   # user confirms removal
+    _run_cmd() { return 0; }   # apt update succeeds
+    backup_current_repos() { :; }
+    cleanup_repo_backup() { :; }
+    # _remove_classic_backports itself targets /etc/apt (root-only in tests);
+    # stub the filesystem step and assert the flow calls the remover only.
+    _remove_classic_backports() {
+        rm -f "$APT_DIR/sources.list.d/debian-backports.list"
+        return 0
+    }
+    _remove_deb822_backports() { return 0; }
+
+    run _repos_setup_backports
+
+    [ "$status" -eq 0 ]
+    [ ! -f "$APT_DIR/sources.list.d/debian-backports.list" ]
+    [ ! -f "$APT_DIR/sources.list.d/debian-backports.sources" ]
+}
+
+@test "_repos_setup_backports on Debian 13 still offers to enable backports" {
+    DEBIAN_VERSION=13
+    DEBIAN_CODENAME=trixie
+    detect_repo_format() { echo "classic"; }
+    detect_backports_status() { return 1; }
+    detect_backports_location() { echo "none"; }
+    _msg() { :; }
+    _pause() { :; }
+    # First confirm = "enable backports"; second = writer confirmation.
+    _confirm() { return 0; }
+    _run_cmd() { return 0; }
+    backup_current_repos() { :; }
+    _write_classic_backports() {
+        printf 'types: deb\n' >"$APT_DIR/sources.list.d/debian-backports.list"
+        return 0
+    }
+
+    run _repos_setup_backports
+
+    [ "$status" -eq 0 ]
+    [ -f "$APT_DIR/sources.list.d/debian-backports.list" ]
+}

@@ -15,6 +15,8 @@ setup() {
     source "${TEST_PROJECT_ROOT}/modules/extras/java.sh"
     # shellcheck source=/dev/null
     source "${TEST_PROJECT_ROOT}/modules/extras/internet/internet.sh"
+    # shellcheck source=/dev/null
+    source "${TEST_PROJECT_ROOT}/modules/extras/office/office.sh"
 
     DEBIAN_VERSION=13
     DEBIAN_CODENAME=trixie
@@ -147,4 +149,23 @@ setup() {
     run _enable_tailscale_repo
 
     [ "$status" -ne 0 ]
+}
+
+# ── LibreOffice on Debian 12: no bookworm-backports target ───────────
+@test "install_libreoffice does not use bookworm-backports on Debian 12" {
+    export DEBIAN_VERSION=12 DEBIAN_CODENAME=bookworm
+    command -v libreoffice >/dev/null 2>&1 && true
+    _detect_lang_pkg() { echo ""; }
+    _get_pkg_version() { echo "24.2.3-1"; }
+    _get_backports_version() { echo "24.8.0-1~bpo12+1"; }
+    is_backports_enabled() { echo "true"; }
+    _confirm() { return 0; }
+    _run_cmd() { printf '%s\n' "$2" >>"$BATS_TMPDIR/lo.log"; return 0; }
+    : >"$BATS_TMPDIR/lo.log"
+
+    run install_libreoffice
+
+    [ "$status" -eq 0 ]
+    ! grep -q -- '-t bookworm-backports' "$BATS_TMPDIR/lo.log"
+    grep -q 'apt install -y libreoffice' "$BATS_TMPDIR/lo.log"
 }

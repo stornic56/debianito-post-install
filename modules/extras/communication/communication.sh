@@ -12,7 +12,7 @@ _install_signal() {
 }
 
 _install_telegram() {
-    if [ "$DEBIAN_VERSION" = "13" ]; then
+    if backports_supported; then
         if ! is_backports_enabled; then
             _msg "telegram-desktop" \
                 "telegram-desktop is only available in Trixie-backports.\n\n\

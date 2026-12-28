@@ -51,7 +51,7 @@ the open-source nouveau driver. No kernel was installed." 16 72
 show_kernel_menu() {
     while true; do
         local items=("stable" "Install linux-image-amd64")
-        [ "$DEBIAN_VERSION" = "13" ] && items+=("backports" "Install from backports")
+        backports_supported && items+=("backports" "Install from backports")
         items+=("rt" "Install linux-image-rt-amd64 (Preempt-RT)")
         items+=("cloud" "Install linux-image-cloud-amd64")
         items+=("back" "Return to main menu")

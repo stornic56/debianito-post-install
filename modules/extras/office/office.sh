@@ -35,10 +35,10 @@ install_joplin() {
     fi
 }
 
-# ── LibreOffice (backports) ──
-install_libreoffice_bpo() {
-    if [ "$DEBIAN_VERSION" != "12" ] && [ "$DEBIAN_VERSION" != "13" ]; then
-        _msg "LibreOffice" "LibreOffice backports only available on Debian 12+."
+# ── LibreOffice (stable, or backports when the release still has them) ──
+install_libreoffice() {
+    if ! _debian_at_least 12; then
+        _msg "LibreOffice" "LibreOffice instalation requires Debian 12 or newer."
         return
     fi
 
@@ -46,13 +46,17 @@ install_libreoffice_bpo() {
     lang_pkg=$(_detect_lang_pkg "libreoffice-l10n")
 
     local ver
-    ver=$(apt-cache policy libreoffice 2>/dev/null | awk 'NR==3 {print $2; exit}')
-    local bpo_ver
-    bpo_ver=$(apt-cache madison libreoffice 2>/dev/null | grep "${DEBIAN_CODENAME}-backports" | awk '{print $3}' | head -1)
+    ver=$(_get_pkg_version "libreoffice")
+    local bpo_ver=""
+    if backports_supported && [ "$(is_backports_enabled)" = "true" ]; then
+        bpo_ver=$(_get_backports_version "libreoffice")
+    fi
 
     local msg="Install LibreOffice?\n\n"
     msg+="  Stable:    ${ver:-unknown}\n"
-    msg+="  Backports: ${bpo_ver:-unavailable}\n"
+    if [ -n "$bpo_ver" ]; then
+        msg+="  Backports: ${bpo_ver}\n"
+    fi
     [ -n "$lang_pkg" ] && msg+="  Language:  ${lang_pkg}\n"
 
     if _confirm "LibreOffice" "$msg"; then
@@ -72,10 +76,12 @@ _cat_office() {
     local headless=false
     _is_headless && headless=true
     local -a items=()
+    local lo_label=""
     if ! $headless; then
+        backports_supported && lo_label=" (Backports)"
         items+=(
             "onlyoffice" "OnlyOffice Desktop Editors (extrepo)" OFF
-            "libreoffice" "LibreOffice (backports on Bookworm/Trixie)" OFF
+            "libreoffice" "LibreOffice${lo_label}" OFF
         )
         if [ "$DEBIAN_VERSION" = "12" ] || [ "$DEBIAN_VERSION" = "13" ]; then
             items+=(
@@ -108,7 +114,7 @@ _cat_office() {
     for pkg in "${_pkgs[@]}"; do
         case $pkg in
         onlyoffice) install_onlyoffice ;;
-        libreoffice) install_libreoffice_bpo ;;
+        libreoffice) install_libreoffice ;;
         joplin) install_joplin ;;
         esac
     done
