@@ -16,7 +16,7 @@ _detect_firmware_needs() {
     dev_list=("${PCI_NET_DEVS[@]}" "${USB_WIFI_DEVS[@]}")
 
     for dev in "${dev_list[@]}"; do
-        local raw_desc dev_vendor pkg
+        local raw_desc dev_vendor pkg=""
         raw_desc=$(echo "$dev" | sed -E 's/^[^ ]+ [^:]+: //; s/ \[[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\]//; s/ \(rev.*\)//')
         dev_vendor=$(echo "$dev" | grep -oP '\[[0-9a-fA-F]{4}:' | head -n1 || true)
         [ -z "$dev_vendor" ] && continue
@@ -32,7 +32,13 @@ _detect_firmware_needs() {
         [10ec:) pkg="firmware-realtek" ;;
         [168c:) pkg="firmware-atheros" ;;
         [14c5:) pkg="firmware-mediatek" ;;
+        *) pkg="" ;;
         esac
+
+        # Unknown vendor (e.g. virtio-net in VMs): nothing to install.
+        # Skipping here also keeps the associative array away from an
+        # empty subscript, which aborts under `set -u`.
+        [ -z "$pkg" ] && continue
 
         local short_dev
         short_dev=$(echo "$raw_desc" | sed 's/ *\[[^]]*\]//g; s/  */ /g')
@@ -48,7 +54,11 @@ _detect_firmware_needs() {
         _FW_PLAN_PKG_LINES+=("  [+] ${pkg}  \xe2\x86\x90 ${pkg_info[$pkg]}")
     done
 
-    mapfile -t _DETECTED_FW_PKGS < <(printf '%s\n' "${_DETECTED_FW_PKGS[@]}" | sort -u)
+    # An empty array would print one blank line and mapfile would keep it
+    # as a bogus element; only deduplicate when there is something to sort.
+    if [ ${#_DETECTED_FW_PKGS[@]} -gt 0 ]; then
+        mapfile -t _DETECTED_FW_PKGS < <(printf '%s\n' "${_DETECTED_FW_PKGS[@]}" | sort -u)
+    fi
 }
 
 # ── Build plan string ──
@@ -83,7 +93,7 @@ _build_firmware_plan() {
         plan+="${line}\n"
     done
 
-local has_bt
+    local has_bt
     has_bt=$(_has_bluetooth_hardware && echo true || echo false)
 
     plan+="\nBluetooth:\n"
