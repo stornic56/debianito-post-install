@@ -32,6 +32,45 @@ export AUDIO_SERVER=""
 LSPCI_OUTPUT=""
 
 # ----------------------------------
+# Debian version lifecycle helpers
+# ----------------------------------
+# Single source of truth for the release window where backports still exist.
+# Plain assignment (not readonly) so the aggregator can be sourced more than
+# once (BATS setup does exactly that) without "readonly variable" errors.
+# When Debian 14 is supported this becomes (13 14); when trixie-backports
+# reaches EOL it becomes (14).
+BACKPORTS_SUPPORTED_VERSIONS=(13)
+
+# True when the running Debian release still has a live backports archive.
+# Deliberately exact-match: an unknown/future version (testing, sid, empty)
+# is not offered backports until it is added to the list above.
+backports_supported() {
+    local ver="${DEBIAN_VERSION:-}"
+    [ -n "$ver" ] || return 1
+    local v
+    for v in "${BACKPORTS_SUPPORTED_VERSIONS[@]}"; do
+        [ "$ver" = "$v" ] && return 0
+    done
+    return 1
+}
+
+# True when DEBIAN_VERSION is a number greater than or equal to min_version.
+# Used for capabilities/packages that exist on all newer releases (the
+# "Debian 12+" style checks). Non-numeric versions (testing, sid, empty)
+# answer 1: they are not a known release number.
+_debian_at_least() {
+    local min="${1:-}"
+    local ver="${DEBIAN_VERSION:-}"
+    case "$min" in
+    '' | *[!0-9]*) return 1 ;;
+    esac
+    case "$ver" in
+    '' | *[!0-9]*) return 1 ;;
+    esac
+    [ "$ver" -ge "$min" ]
+}
+
+# ----------------------------------
 # CPU and RAM info (cosmetic)
 # ----------------------------------
 detect_cpu_ram() {

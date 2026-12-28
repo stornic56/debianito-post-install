@@ -455,3 +455,60 @@ EOF2
     [ "$status" -ne 0 ]
     [ ! -s "$MOCK_EXTREPO_LOG" ]
 }
+
+# ── Debian version lifecycle helpers ────────────────────
+@test "backports_supported is true only for releases in the supported list" {
+    DEBIAN_VERSION=13
+    run backports_supported
+    [ "$status" -eq 0 ]
+
+    DEBIAN_VERSION=12
+    run backports_supported
+    [ "$status" -ne 0 ]
+
+    DEBIAN_VERSION=11
+    run backports_supported
+    [ "$status" -ne 0 ]
+
+    DEBIAN_VERSION=14
+    run backports_supported
+    [ "$status" -ne 0 ]   # not added to the list yet
+}
+
+@test "backports_supported is false for non-numeric or empty versions" {
+    DEBIAN_VERSION=sid
+    run backports_supported
+    [ "$status" -ne 0 ]
+
+    DEBIAN_VERSION=""
+    run backports_supported
+    [ "$status" -ne 0 ]
+}
+
+@test "_debian_at_least compares numeric versions" {
+    DEBIAN_VERSION=12
+    run _debian_at_least 13
+    [ "$status" -ne 0 ]
+
+    DEBIAN_VERSION=13
+    run _debian_at_least 13
+    [ "$status" -eq 0 ]
+
+    DEBIAN_VERSION=14
+    run _debian_at_least 13
+    [ "$status" -eq 0 ]
+}
+
+@test "_debian_at_least is false for non-numeric or empty versions" {
+    DEBIAN_VERSION=sid
+    run _debian_at_least 13
+    [ "$status" -ne 0 ]
+
+    DEBIAN_VERSION=""
+    run _debian_at_least 13
+    [ "$status" -ne 0 ]
+
+    DEBIAN_VERSION=13
+    run _debian_at_least "abc"
+    [ "$status" -ne 0 ]
+}
