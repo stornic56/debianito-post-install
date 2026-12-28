@@ -2,7 +2,7 @@
 
 <div align="center">
 
-Debianito is a post-installation automation script for Debian 11 (Bullseye), Debian 12 (Bookworm) and Debian 13 (Trixie). An interactive menu guides system configuration, driver installation (including NVIDIA drivers), repository setup with backports support and gaming tools.
+Debianito is a post-installation automation script for Debian 12 (Bookworm, LTS), Debian 13 (Trixie) and Debian 11 (Bullseye, frozen). An interactive menu guides system configuration, driver installation (including NVIDIA drivers), repository setup with backports support and gaming tools.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-red.svg?style=for-the-badge&logo=gnu&logoColor=white)](https://github.com/stornic56/debianito-post-install/blob/main/LICENSE)
 ![Script](media/gift/script.gif)
@@ -11,19 +11,11 @@ Debianito is a post-installation automation script for Debian 11 (Bullseye), Deb
 
 ---
 
-> [!NOTE]
-> **Debian 11 (Bullseye) support is frozen.** Bullseye LTS ended on 31 Aug 2026 and the
-> repositories moved to `archive.debian.org`, so no security updates are available.
-> The `modules/bullseye/` branch only receives critical and security fixes — no new
-> features. Debian 12 and 13 remain fully supported.
-
----
-
 ## System Requirements
 
 | Requirement | Specification |
 |-------------|---------------|
-| **OS**      | Debian 11 (Bullseye) — *frozen*, Debian 12 (Bookworm), Debian 13 (Trixie) |
+| **OS**      | Debian 12 (Bookworm) — *LTS*, Debian 13 (Trixie), Debian 11 (Bullseye) — *frozen* |
 | **Privileges** | Normal user with `sudo` access, script validates root/sudo in utils.sh |
 | **Terminal**   | Any modern terminal emulator supporting ANSI colors and UTF-8 box-drawing characters |
 | **Dependencies**     | Standard Debian packages (`whiptail`, `lsb-release`); auto-installed if missing |
@@ -65,6 +57,14 @@ An unknown option exits with status 2. For boot profiling, set `DEBIANITO_PROFIL
 ```bash
 DEBIANITO_PROFILE=1 ./debianito.sh
 ```
+
+---
+
+> [!NOTE]
+> **Debian Support Status**
+> - **Debian 13 (Trixie):** Fully supported (current stable, with active `trixie-backports`).
+> - **Debian 12 (Bookworm):** Supported under **Debian LTS** (security updates until June 2028); `bookworm-backports` reached EOL in Aug 2026 and is no longer offered.
+> - **Debian 11 (Bullseye):** Support is frozen (`modules/bullseye/`, critical fixes only). Official LTS ended on 31 Aug 2026 (security updates are now only available via Freexian's commercial ELTS), though Debianito automatically configures `archive.debian.org` so APT remains functional for installing software.
 
 ---
 
