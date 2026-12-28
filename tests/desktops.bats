@@ -27,6 +27,10 @@ _install_pipewire_standard() {
 setup() {
     mock_reset
     load_utils
+    TUI_ALTO=20
+    TUI_ANCHO=78
+    TUI_ALTO_LISTA=10
+    export TUI_ALTO TUI_ANCHO TUI_ALTO_LISTA
     # load_utils() sources utils.sh inside a function, so the
     # top-level `declare -A _LOADED_MODULES` (utils.sh:48) was
     # function-local and vanished when it returned — the same
@@ -426,4 +430,82 @@ _sddm_session_fixture() {
     run _sddm_session_candidates
     [ "$status" -eq 0 ]
     [ -z "$output" ]
+}
+
+# ── greetd + tuigreet: Debian 13+ only ───────────────────────
+# tuigreet only entered stable from trixie; the Bookworm backports
+# archive is EOL. On Debian 12 the installer must refuse without
+# touching APT sources or running apt install.
+@test "configure_greetd refuses on Debian 12 without touching apt" {
+    DEBIAN_VERSION=12
+    DEBIAN_CODENAME=bookworm
+    _write_deb822_backports() { echo "BACKPORTS_WRITTEN"; return 0; }
+    _apt_invalidate_cache() { echo "CACHE_INVALIDATED"; }
+    _ensure_apt_updated() { echo "APT_UPDATED"; return 0; }
+    _msg() { echo "MSG:$1"; }
+    _run_cmd() { echo "RUN_CMD:$2"; return 0; }
+    : >"$MOCK_APT_LOG"
+
+    run configure_greetd
+
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"BACKPORTS_WRITTEN"* ]]
+    [[ "$output" != *"CACHE_INVALIDATED"* ]]
+    [[ "$output" != *"RUN_CMD:"* ]]
+    [[ "$output" == *"MSG:greetd"* ]]
+    [ ! -s "$MOCK_APT_LOG" ]
+}
+
+@test "configure_greetd installs greetd+tuigreet from stable on Debian 13" {
+    DEBIAN_VERSION=13
+    DEBIAN_CODENAME=trixie
+    _write_deb822_backports() { echo "BACKPORTS_WRITTEN" >>"$MOCK_SUDO_LOG"; return 0; }
+    _msg() { :; }
+    _pause() { :; }
+    sudo() { echo "SUDO: $*" >>"$MOCK_SUDO_LOG"; return 0; }
+    local choice_file
+    choice_file="$(mktemp)"
+    export choice_file
+    _menu() {
+        if [ ! -s "$choice_file" ]; then
+            echo "2" >"$choice_file"
+            echo "2"
+        fi
+    }
+    _run_cmd() { echo "RUN_CMD: $2" >>"$MOCK_SUDO_LOG"; return 0; }
+    : >"$MOCK_SUDO_LOG"
+
+    run configure_greetd
+
+    rm -f "$choice_file"
+    grep -q 'apt install -y greetd tuigreet' "$MOCK_SUDO_LOG"
+    ! grep -q -- '-t bookworm-backports' "$MOCK_SUDO_LOG"
+    ! grep -q 'BACKPORTS_WRITTEN' "$MOCK_SUDO_LOG"
+}
+
+@test "configure_greetd allows the same stable flow on Debian 14" {
+    DEBIAN_VERSION=14
+    DEBIAN_CODENAME=forky
+    _write_deb822_backports() { echo "BACKPORTS_WRITTEN" >>"$MOCK_SUDO_LOG"; return 0; }
+    _msg() { :; }
+    _pause() { :; }
+    sudo() { echo "SUDO: $*" >>"$MOCK_SUDO_LOG"; return 0; }
+    local choice_file
+    choice_file="$(mktemp)"
+    export choice_file
+    _menu() {
+        if [ ! -s "$choice_file" ]; then
+            echo "2" >"$choice_file"
+            echo "2"
+        fi
+    }
+    _run_cmd() { echo "RUN_CMD: $2" >>"$MOCK_SUDO_LOG"; return 0; }
+    : >"$MOCK_SUDO_LOG"
+
+    run configure_greetd
+
+    rm -f "$choice_file"
+    grep -q 'apt install -y greetd tuigreet' "$MOCK_SUDO_LOG"
+    ! grep -q -- '-t ' "$MOCK_SUDO_LOG"
+    ! grep -q 'BACKPORTS_WRITTEN' "$MOCK_SUDO_LOG"
 }

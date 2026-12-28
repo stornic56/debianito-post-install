@@ -64,7 +64,7 @@ display_manager_menu() {
         dm_items+=("1" "LightDM")
         dm_items+=("2" "GDM3")
         dm_items+=("3" "SDDM")
-        if [ "$DEBIAN_VERSION" = "12" ] || [ "$DEBIAN_VERSION" = "13" ]; then
+        if _debian_at_least 13; then
             dm_items+=("4" "greetd")
             dm_items+=("5" "Back")
         else
@@ -81,7 +81,7 @@ display_manager_menu() {
         2) configure_gdm3 ;;
         3) configure_sddm ;;
         4)
-            if [ "$DEBIAN_VERSION" = "12" ] || [ "$DEBIAN_VERSION" = "13" ]; then
+            if _debian_at_least 13; then
                 configure_greetd
             else
                 break
@@ -150,18 +150,21 @@ greeter-hide-users=false" | sudo tee "$conf" >/dev/null; then
 }
 
 configure_greetd() {
+    # tuigreet only entered stable from trixie onward, and the Bookworm
+    # backports archive is EOL, so greetd+tuigreet is a Debian 13+ feature.
+    if ! _debian_at_least 13; then
+        _msg "greetd" "greetd + tuigreet requires Debian 13 (Trixie) or newer.\n\nInstall greetd by hand if you need it on this release." 12 65
+        return
+    fi
+
     while true; do
         local -a gd_items=()
         gd_items+=("1" "Install base greetd")
         gd_items+=("2" "Install greetd + tuigreet (Recommended TUI greeter)")
-        if [ "$DEBIAN_VERSION" = "13" ]; then
-            gd_items+=("3" "Install gtkgreet (Requires manual setup)")
-            gd_items+=("4" "Install nwg-hello (Requires manual setup)")
-            gd_items+=("5" "Install wlgreet (Requires manual setup)")
-            gd_items+=("6" "Back")
-        else
-            gd_items+=("3" "Back")
-        fi
+        gd_items+=("3" "Install gtkgreet (Requires manual setup)")
+        gd_items+=("4" "Install nwg-hello (Requires manual setup)")
+        gd_items+=("5" "Install wlgreet (Requires manual setup)")
+        gd_items+=("6" "Back")
         local choice
         choice=$(_menu "greetd Configuration" \
             "Select an option:" \
@@ -176,42 +179,24 @@ configure_greetd() {
             _msg "greetd" "Warning: greetd was installed but NOT configured.\n\nYou must manually create /etc/greetd/config.toml\nto be able to log in.\n\nSee 'man greetd' and 'man 5 greetd-sessions'."
             ;;
         2)
-            if [ "$DEBIAN_VERSION" = "12" ]; then
-                if [ "$(is_backports_enabled)" != true ]; then
-                    _write_deb822_backports "bookworm"
-                    # A brand-new .sources file is invisible until apt
-                    # refreshes its index.
-                    _apt_invalidate_cache
-                    _ensure_apt_updated
-                fi
-                _run_cmd "greetd" "sudo apt install -y -t bookworm-backports tuigreet greetd" "Installing greetd + tuigreet..."
-            else
-                _run_cmd "greetd" "sudo apt install -y greetd tuigreet" "Installing greetd + tuigreet..."
-            fi
+            echo "greetd shared/default-x-display-manager select greetd" | sudo debconf-set-selections
+            _run_cmd "greetd" "sudo apt install -y greetd tuigreet" "Installing greetd + tuigreet..."
             _msg "greetd" "Warning: greetd was installed but NOT configured.\n\nYou must manually create /etc/greetd/config.toml\nto be able to log in.\n\nSee 'man greetd' and 'man 5 greetd-sessions'."
             ;;
         3)
-            if [ "$DEBIAN_VERSION" = "13" ]; then
-                echo "greetd shared/default-x-display-manager select greetd" | sudo debconf-set-selections
-                _run_cmd "greetd" "sudo apt install -y greetd gtkgreet" "Installing greetd + gtkgreet..."
-                _msg "greetd" "Warning: greetd was installed but NOT configured.\n\nYou must manually create /etc/greetd/config.toml\nto be able to log in.\n\nSee 'man greetd' and 'man 5 greetd-sessions'."
-            else
-                return
-            fi
+            echo "greetd shared/default-x-display-manager select greetd" | sudo debconf-set-selections
+            _run_cmd "greetd" "sudo apt install -y greetd gtkgreet" "Installing greetd + gtkgreet..."
+            _msg "greetd" "Warning: greetd was installed but NOT configured.\n\nYou must manually create /etc/greetd/config.toml\nto be able to log in.\n\nSee 'man greetd' and 'man 5 greetd-sessions'."
             ;;
         4)
-            if [ "$DEBIAN_VERSION" = "13" ]; then
-                echo "greetd shared/default-x-display-manager select greetd" | sudo debconf-set-selections
-                _run_cmd "greetd" "sudo apt install -y greetd nwg-hello" "Installing greetd + nwg-hello..."
-                _msg "greetd" "Warning: greetd was installed but NOT configured.\n\nYou must manually create /etc/greetd/config.toml\nto be able to log in.\n\nSee 'man greetd' and 'man 5 greetd-sessions'."
-            fi
+            echo "greetd shared/default-x-display-manager select greetd" | sudo debconf-set-selections
+            _run_cmd "greetd" "sudo apt install -y greetd nwg-hello" "Installing greetd + nwg-hello..."
+            _msg "greetd" "Warning: greetd was installed but NOT configured.\n\nYou must manually create /etc/greetd/config.toml\nto be able to log in.\n\nSee 'man greetd' and 'man 5 greetd-sessions'."
             ;;
         5)
-            if [ "$DEBIAN_VERSION" = "13" ]; then
-                echo "greetd shared/default-x-display-manager select greetd" | sudo debconf-set-selections
-                _run_cmd "greetd" "sudo apt install -y greetd wlgreet" "Installing greetd + wlgreet..."
-                _msg "greetd" "Warning: greetd was installed but NOT configured.\n\nYou must manually create /etc/greetd/config.toml\nto be able to log in.\n\nSee 'man greetd' and 'man 5 greetd-sessions'."
-            fi
+            echo "greetd shared/default-x-display-manager select greetd" | sudo debconf-set-selections
+            _run_cmd "greetd" "sudo apt install -y greetd wlgreet" "Installing greetd + wlgreet..."
+            _msg "greetd" "Warning: greetd was installed but NOT configured.\n\nYou must manually create /etc/greetd/config.toml\nto be able to log in.\n\nSee 'man greetd' and 'man 5 greetd-sessions'."
             ;;
         6) return ;;
         esac
