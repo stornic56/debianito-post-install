@@ -31,6 +31,10 @@ check_sudo() {
 # re-running timedatectl / restarting the daemon every time
 # _ensure_apt_updated() is called after a cache invalidation.
 TIME_SYNCED="${TIME_SYNCED:-0}"
+# Bounded NTP wait: TIME_SYNC_TIMEOUT checks, TIME_SYNC_POLL_INTERVAL seconds
+# apart. Tests set the interval to 0 for an instant run.
+TIME_SYNC_TIMEOUT="${TIME_SYNC_TIMEOUT:-8}"
+TIME_SYNC_POLL_INTERVAL="${TIME_SYNC_POLL_INTERVAL:-1}"
 
 # True when any NTP daemon is already installed. Installing
 # systemd-timesyncd over chrony/ntpsec would conflict (they all
@@ -42,6 +46,49 @@ _has_time_daemon() {
             return 0
         fi
     done
+    return 1
+}
+
+# Read the clock from the Date: header of a plain-HTTP response and align
+# the system clock to it when the skew is large.
+#
+# WHY plain http:// and not https://: if the clock is weeks or years off,
+# TLS certificate validation fails and reproduces the very chicken-and-egg
+# problem this function exists to break. HTTP has no TLS check.
+#
+# Returns 0 when the clock is now (or already was) within 60s of the remote
+# time; 1 when the time could not be determined or adjusted.
+_sync_time_from_http() {
+    command -v curl &>/dev/null || return 1
+
+    local header
+    header=$(curl -fsSI --max-time 5 http://deb.debian.org 2>/dev/null |
+        awk 'BEGIN{IGNORECASE=1} /^Date:/ { sub(/\r$/, ""); print substr($0, 6); exit }') || true
+    [ -n "$header" ] || return 1
+
+    local remote_epoch
+    remote_epoch=$(date -u -d "$header" +%s 2>/dev/null) || return 1
+    case "$remote_epoch" in
+    '' | *[!0-9]*) return 1 ;;
+    esac
+    # Guard against a corrupted header or a 1970-looking date.
+    [ "$remote_epoch" -ge 1700000000 ] || return 1
+
+    local local_epoch
+    local_epoch=$(date -u +%s 2>/dev/null) || return 1
+    local diff=$((remote_epoch - local_epoch))
+    [ "$diff" -lt 0 ] && diff=$((-diff))
+
+    if [ "$diff" -le 60 ]; then
+        echo -e "${GREEN}Clock is already aligned with the Debian HTTP server (skew ${diff}s).${NC}"
+        return 0
+    fi
+
+    # timedatectl set-time fails while NTP=yes, so use date -u -s.
+    if sudo date -u -s "@${remote_epoch}" >/dev/null 2>&1; then
+        echo -e "${GREEN}System clock adjusted to the Debian HTTP server time (skew was ${diff}s).${NC}"
+        return 0
+    fi
     return 1
 }
 
@@ -87,6 +134,9 @@ _ensure_time_synced() {
 
     # ── Step 4: Install/ensure an NTP daemon ──
     if ! _has_time_daemon; then
+        # Break the chicken-and-egg: with a wildly wrong clock, apt cannot
+        # validate the InRelease file, so fix the clock first.
+        _sync_time_from_http || true
         sudo DEBIAN_FRONTEND=noninteractive apt install -y systemd-timesyncd || true
     fi
     if is_installed systemd-timesyncd; then
@@ -94,10 +144,20 @@ _ensure_time_synced() {
         sudo systemctl restart systemd-timesyncd 2>/dev/null || true
     fi
 
-    # ── Step 5: Verify result ──
-    sleep 2
-    if timedatectl show --property=NTPSynchronized --value 2>/dev/null | grep -q yes; then
-        echo -e "${GREEN}Time synchronized: $(date '+%Y-%m-%d %H:%M')${NC}"
+    # ── Step 5: Wait for NTP, bounded ──
+    local attempt=0
+    while [ "$attempt" -lt "$TIME_SYNC_TIMEOUT" ]; do
+        if timedatectl show --property=NTPSynchronized --value 2>/dev/null | grep -q yes; then
+            echo -e "${GREEN}Time synchronized: $(date '+%Y-%m-%d %H:%M')${NC}"
+            TIME_SYNCED=1
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt "$TIME_SYNC_TIMEOUT" ] && sleep "$TIME_SYNC_POLL_INTERVAL"
+    done
+
+    # ── Step 6: NTP did not converge; fall back to the HTTP Date header ──
+    if _sync_time_from_http; then
         TIME_SYNCED=1
     else
         echo -e "${YELLOW}NTP sync did not complete yet (may need a moment).${NC}"
