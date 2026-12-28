@@ -9,7 +9,8 @@ _prefs_date_time() {
         sudo env LC_ALL=C LANGUAGE=C dpkg-reconfigure tzdata || true
         echo -e "${GREEN}Timezone: $(timedatectl show -p Timezone --value 2>/dev/null)${NC}"
     fi
-    _ensure_time_synced
+    # Manual visit: force a fresh check even if the session already synced.
+    _ensure_time_synced --force
 }
 
 _prefs_locale_keyboard() {

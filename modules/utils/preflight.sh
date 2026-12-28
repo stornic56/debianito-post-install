@@ -27,13 +27,44 @@ check_sudo() {
 # -------------------------------------------------------------------
 # Robust time sync: NTP + timezone validation + service restart
 # -------------------------------------------------------------------
+# Session fast-path: once the clock is known good there is no point in
+# re-running timedatectl / restarting the daemon every time
+# _ensure_apt_updated() is called after a cache invalidation.
+TIME_SYNCED="${TIME_SYNCED:-0}"
+
+# True when any NTP daemon is already installed. Installing
+# systemd-timesyncd over chrony/ntpsec would conflict (they all
+# `Conflicts: time-daemon`), so it is only a last resort.
+_has_time_daemon() {
+    local p
+    for p in systemd-timesyncd chrony ntpsec openntpd ntp; do
+        if is_installed "$p"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# shellcheck disable=SC2120  # --force is optional; _prefs_date_time passes it.
 _ensure_time_synced() {
-    command -v timedatectl &>/dev/null || return
+    local force=0
+    [ "${1:-}" = "--force" ] && force=1
+
+    if [ "$TIME_SYNCED" = "1" ] && [ "$force" -eq 0 ]; then
+        return 0
+    fi
+
+    # systemd as PID 1 is required for timedatectl to mean anything.
+    # SYSTEMD_RUN_DIR is overridable for tests.
+    if ! command -v timedatectl &>/dev/null || [ ! -d "${SYSTEMD_RUN_DIR:-/run/systemd/system}" ]; then
+        echo -e "${YELLOW}Systemd not active; skipping NTP time sync.${NC}"
+        return 0
+    fi
 
     # ── Step 1: Force NTP active ──
     sudo timedatectl set-ntp true --no-ask-password 2>/dev/null || true
 
-    # ── Step 2: Validate timezone ──
+    # ── Step 2: Validate timezone (once per session) ──
     local tz
     tz=$(timedatectl show -p Timezone --value 2>/dev/null || echo "")
     if [ -z "$tz" ] || [ "$tz" = "n/a" ] || [ "$tz" = "Etc/UTC" ]; then
@@ -47,17 +78,27 @@ _ensure_time_synced() {
         fi
     fi
 
-    # ── Step 3: Install/ensure systemd-timesyncd ──
-    if ! is_installed systemd-timesyncd; then
+    # ── Step 3: Already synchronized? ──
+    if timedatectl show --property=NTPSynchronized --value 2>/dev/null | grep -q yes; then
+        echo -e "${GREEN}Time synchronized: $(date '+%Y-%m-%d %H:%M')${NC}"
+        TIME_SYNCED=1
+        return 0
+    fi
+
+    # ── Step 4: Install/ensure an NTP daemon ──
+    if ! _has_time_daemon; then
         sudo DEBIAN_FRONTEND=noninteractive apt install -y systemd-timesyncd || true
     fi
-    sudo systemctl enable systemd-timesyncd 2>/dev/null || true
-    sudo systemctl restart systemd-timesyncd 2>/dev/null || true
+    if is_installed systemd-timesyncd; then
+        sudo systemctl enable systemd-timesyncd 2>/dev/null || true
+        sudo systemctl restart systemd-timesyncd 2>/dev/null || true
+    fi
 
-    # ── Step 4: Verify result ──
+    # ── Step 5: Verify result ──
     sleep 2
     if timedatectl show --property=NTPSynchronized --value 2>/dev/null | grep -q yes; then
         echo -e "${GREEN}Time synchronized: $(date '+%Y-%m-%d %H:%M')${NC}"
+        TIME_SYNCED=1
     else
         echo -e "${YELLOW}NTP sync did not complete yet (may need a moment).${NC}"
     fi

@@ -283,7 +283,8 @@ _mock_sudo() {
 
     local tool="$1"
     case "$tool" in
-        apt | apt-get | dpkg | dpkg-query | dpkg-deb | tar | tee | extrepo)
+        apt | apt-get | dpkg | dpkg-query | dpkg-deb | tar | tee | extrepo | \
+        timedatectl | systemctl | date | dpkg-reconfigure)
             printf 'sudo %s\n' "$*" >>"${MOCK_SUDO_LOG:-/tmp/debianito-sudo-mock.log}"
             if [ ${#env_assign[@]} -gt 0 ]; then
                 env "${env_assign[@]}" "$@"
@@ -304,6 +305,43 @@ _mock_sudo() {
     else
         env "$@"
     fi
+}
+
+# ── date(1) ──────────────────────────────────────────────────
+# Never touches the real system clock for the dangerous forms.
+#
+#   date -u -d "<http date>" +%s  → deterministic epoch (MOCK_DATE_EPOCH)
+#   date -u -s "@<epoch>"         → recorded, rc from MOCK_DATE_RC, NOT run
+#   date +%Y%m%d-%H%M%S etc.      → passthrough to the real date (used for
+#                                   backup stamps and profiling; harmless)
+_mock_date() {
+    printf 'date %s\n' "$*" >>"${MOCK_DATE_LOG:-/tmp/debianito-date-mock.log}"
+
+    # Any attempt to SET the clock is intercepted.
+    local a
+    for a in "$@"; do
+        if [ "$a" = "-s" ] || [ "$a" = "--set" ]; then
+            return "${MOCK_DATE_RC:-0}"
+        fi
+    done
+
+    # `date -u -d "<http date>" +%s` → deterministic epoch
+    if [ "${1:-}" = "-u" ] && [ "${2:-}" = "-d" ]; then
+        printf '%s\n' "${MOCK_DATE_EPOCH:-1750000000}"
+        return 0
+    fi
+
+    # Everything else (format-only uses) is the real date. Resolve it
+    # outside MOCK_BIN_DIR: `command date` would find this same mock
+    # again on PATH and recurse.
+    env PATH=/usr/bin:/bin date "$@"
+}
+
+# ── dpkg-reconfigure(8) ──────────────────────────────────────
+# Never opens an interactive debconf dialog.
+_mock_dpkg_reconfigure() {
+    printf 'dpkg-reconfigure %s\n' "$*" >>"${MOCK_SUDO_LOG:-/tmp/debianito-sudo-mock.log}"
+    return 0
 }
 
 # ── systemctl(8) ──────────────────────────────────────────────
@@ -410,7 +448,7 @@ _mock_tee() {
 # PATH scripts are required.
 _install_mocks() {
     local name func
-    for name in dpkg apt apt-get apt-cache lspci lsusb ip iwgetid timedatectl sudo whiptail systemctl tar tee extrepo; do
+    for name in dpkg apt apt-get apt-cache lspci lsusb ip iwgetid timedatectl sudo whiptail systemctl tar tee extrepo date dpkg-reconfigure; do
         func="_mock_${name//-/_}"    # apt-cache → _mock_apt_cache
         if ! declare -f "$func" >/dev/null; then
             echo "test_helper.bash: mock function ${func} is not defined" >&2
@@ -470,6 +508,10 @@ mock_reset() {
     export MOCK_TIMEZONE_OUTPUT="UTC"
     export MOCK_NTP_SYNC_OUTPUT="no"
     export MOCK_SYSTEMCTL_ENABLED=""
+    export MOCK_DATE_RC="0"
+    export MOCK_DATE_EPOCH="1750000000"
+    MOCK_DATE_LOG="$(mktemp)"
+    export MOCK_DATE_LOG
 
     # dialogs
     export MOCK_WHIPTAIL_OUTPUT=""
