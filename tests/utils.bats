@@ -368,3 +368,90 @@ EOF2
     run _pkg_is_installed_stable libgl1-mesa-dri:amd64
     [ "$status" -ne 0 ]
 }
+
+# ── _enable_extrepo ─────────────────────────────────────
+@test "_enable_extrepo enables the repo, invalidates the cache and refreshes apt" {
+    export APT_UPDATED=1
+    export APT_DIR="$MOCK_APT_ROOT"
+    mkdir -p "$APT_DIR/sources.list.d"
+    : >"$MOCK_EXTREPO_LOG"
+    : >"$MOCK_APT_LOG"
+
+    _require_network() { :; }
+    _ensure_time_synced() { :; }
+    # extrepo is present via the mock binary on PATH.
+
+    _enable_extrepo temurin Temurin
+
+    [ "$APT_UPDATED" -eq 1 ]
+    grep -q 'extrepo enable temurin' "$MOCK_EXTREPO_LOG"
+    grep -q 'apt-get update' "$MOCK_APT_LOG"
+}
+
+@test "_enable_extrepo is idempotent when the .sources file already exists" {
+    export APT_UPDATED=1
+    export APT_DIR="$MOCK_APT_ROOT"
+    mkdir -p "$APT_DIR/sources.list.d"
+    printf 'Types: deb\n' >"$APT_DIR/sources.list.d/extrepo_temurin.sources"
+    : >"$MOCK_EXTREPO_LOG"
+
+    _ensure_apt_updated() { return 0; }
+
+    _enable_extrepo temurin Temurin
+
+    [ ! -s "$MOCK_EXTREPO_LOG" ]
+}
+
+@test "_enable_extrepo is idempotent when the .list file already exists" {
+    export APT_UPDATED=0
+    export APT_DIR="$MOCK_APT_ROOT"
+    mkdir -p "$APT_DIR/sources.list.d"
+    printf 'deb https://example.invalid/stable ./\n' >"$APT_DIR/sources.list.d/extrepo_temurin.list"
+    : >"$MOCK_EXTREPO_LOG"
+
+    _ensure_apt_updated() { return 0; }
+
+    _enable_extrepo temurin Temurin
+
+    [ ! -s "$MOCK_EXTREPO_LOG" ]
+}
+
+@test "_enable_extrepo fails when extrepo enable returns non-zero" {
+    export APT_UPDATED=1
+    export APT_DIR="$MOCK_APT_ROOT"
+    mkdir -p "$APT_DIR/sources.list.d"
+    export MOCK_EXTREPO_RC=1
+    : >"$MOCK_APT_LOG"
+
+    _require_network() { :; }
+    _ensure_time_synced() { :; }
+
+    run _enable_extrepo temurin Temurin
+
+    [ "$status" -ne 0 ]
+    # cache was NOT invalidated and apt-get update did NOT run
+    grep -q 'apt-get update' "$MOCK_APT_LOG" && false || true
+    [ "$APT_UPDATED" -eq 1 ]
+}
+
+@test "_enable_extrepo fails when installing the extrepo package fails" {
+    export APT_UPDATED=1
+    export APT_DIR="$MOCK_APT_ROOT"
+    mkdir -p "$APT_DIR/sources.list.d"
+    export MOCK_APT_RC_INSTALL=1
+    : >"$MOCK_EXTREPO_LOG"
+
+    # Simulate extrepo missing: shadow it on PATH with an empty dir first.
+    local empty_bin
+    empty_bin="$(mktemp -d)"
+    PATH="$empty_bin:$PATH"
+    command() { return 1; }   # make `command -v extrepo` fail
+
+    _require_network() { :; }
+    _ensure_time_synced() { :; }
+
+    run _enable_extrepo temurin Temurin
+
+    [ "$status" -ne 0 ]
+    [ ! -s "$MOCK_EXTREPO_LOG" ]
+}

@@ -283,7 +283,7 @@ _mock_sudo() {
 
     local tool="$1"
     case "$tool" in
-        apt | apt-get | dpkg | dpkg-query | dpkg-deb | tar | tee)
+        apt | apt-get | dpkg | dpkg-query | dpkg-deb | tar | tee | extrepo)
             printf 'sudo %s\n' "$*" >>"${MOCK_SUDO_LOG:-/tmp/debianito-sudo-mock.log}"
             if [ ${#env_assign[@]} -gt 0 ]; then
                 env "${env_assign[@]}" "$@"
@@ -366,6 +366,15 @@ _mock_apt_get() {
     return "$rc"
 }
 
+# ── extrepo(1) ───────────────────────────────────────────────
+# Records every invocation in $MOCK_EXTREPO_LOG and exits with
+# $MOCK_EXTREPO_RC.  Used so tests never touch the real extrepo or the
+# apt sources tree of the host.
+_mock_extrepo() {
+    printf 'extrepo %s\n' "$*" >>"${MOCK_EXTREPO_LOG:-/tmp/debianito-extrepo-mock.log}"
+    return "${MOCK_EXTREPO_RC:-0}"
+}
+
 # ── tar(1) ───────────────────────────────────────────────────
 # Records every invocation in $MOCK_TAR_LOG and exits with
 # $MOCK_TAR_RC.  Used to force backup/restore failures without
@@ -401,7 +410,7 @@ _mock_tee() {
 # PATH scripts are required.
 _install_mocks() {
     local name func
-    for name in dpkg apt apt-get apt-cache lspci lsusb ip iwgetid timedatectl sudo whiptail systemctl tar tee; do
+    for name in dpkg apt apt-get apt-cache lspci lsusb ip iwgetid timedatectl sudo whiptail systemctl tar tee extrepo; do
         func="_mock_${name//-/_}"    # apt-cache → _mock_apt_cache
         if ! declare -f "$func" >/dev/null; then
             echo "test_helper.bash: mock function ${func} is not defined" >&2
@@ -441,6 +450,9 @@ mock_reset() {
     export MOCK_TAR_LOG="$(mktemp)"
     export MOCK_TEE_RC="0"
     export MOCK_TEE_LOG="$(mktemp)"
+    export MOCK_EXTREPO_RC="0"
+    MOCK_EXTREPO_LOG="$(mktemp)"
+    export MOCK_EXTREPO_LOG
 
     # apt-cache(8)
     export MOCK_APT_CACHE_POLICY_OUTPUT=""

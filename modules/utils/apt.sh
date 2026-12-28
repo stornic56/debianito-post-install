@@ -320,6 +320,55 @@ _add_flathub_remote() {
     flatpak remotes --system 2>/dev/null | grep -qx flathub
 }
 
+# Enable an external repository through `extrepo enable` and leave the
+# APT indexes usable for it afterwards.
+#
+# extrepo's own problems that the previous per-module code had:
+#  - checking only extrepo_<repo>.sources missed the .list variant, so an
+#    already-enabled repo was re-enabled on every run;
+#  - it never invalidated the APT_UPDATED cache, so the fresh sources file
+#    stayed invisible to apt and the following install had no candidate;
+#  - the exit code of `extrepo enable` was ignored.
+#
+# Paths go through ${APT_DIR:-/etc/apt} so the helper can be exercised
+# against a fixture tree.
+_enable_extrepo() {
+    local repo="${1:-}"
+    local label="${2:-$repo}"
+    [ -n "$repo" ] || return 1
+
+    local apt_dir="${APT_DIR:-/etc/apt}"
+    local src_sources="${apt_dir}/sources.list.d/extrepo_${repo}.sources"
+    local src_list="${apt_dir}/sources.list.d/extrepo_${repo}.list"
+
+    # Already configured: keep the session's apt cache warm, do not re-enable.
+    if [ -f "$src_sources" ] || [ -f "$src_list" ]; then
+        _ensure_apt_updated || return 1
+        return 0
+    fi
+
+    if ! command -v extrepo >/dev/null 2>&1; then
+        _ensure_apt_updated || return 1
+        if ! _run_cmd "extrepo" "sudo apt install -y extrepo" "Installing extrepo..."; then
+            _msg_red "extrepo" "Failed to install the extrepo package.\n\nCannot enable ${label}."
+            return 1
+        fi
+    fi
+
+    if ! _run_cmd "extrepo" "sudo extrepo enable $repo" "Enabling ${label} repository..."; then
+        _msg_red "extrepo" "Failed to enable the ${label} repository."
+        return 1
+    fi
+
+    # A brand-new sources file is invisible until apt refreshes its index.
+    _apt_invalidate_cache
+    if ! _ensure_apt_updated; then
+        _msg_red "extrepo" "Failed to refresh APT lists after enabling ${label}."
+        return 1
+    fi
+    return 0
+}
+
 # ----------------------------------
 # APT update deduplication
 # ----------------------------------
