@@ -394,3 +394,53 @@ SOURCES
 
     ! grep -q -- '-t trixie-backports' "$BATS_TMPDIR/mangohud.log"
 }
+
+# ── install_lutris: skip fluidsynth/qsynth recommends ────────────────
+@test "install_lutris on clean Debian 13 excludes fluidsynth and qsynth" {
+    DEBIAN_VERSION=13
+    DEBIAN_CODENAME=trixie
+    dpkg() { echo "i386"; }
+    is_backports_enabled() { echo "false"; }
+    _gaming_needs_backports_target() { return 1; }
+    is_installed() { return 1; }
+    _run_cmd() { printf '%s\n' "$2" >>"$BATS_TMPDIR/lutris.log"; return 0; }
+    : >"$BATS_TMPDIR/lutris.log"
+
+    run install_lutris
+
+    grep -q 'fluidsynth-' "$BATS_TMPDIR/lutris.log"
+    grep -q 'qsynth-' "$BATS_TMPDIR/lutris.log"
+    ! grep -q -- '--no-install-recommends' "$BATS_TMPDIR/lutris.log"
+}
+
+@test "install_lutris on Debian 12 excludes qsynth but not fluidsynth" {
+    DEBIAN_VERSION=12
+    DEBIAN_CODENAME=bookworm
+    dpkg() { echo "i386"; }
+    is_backports_enabled() { echo "false"; }
+    _gaming_needs_backports_target() { return 1; }
+    is_installed() { return 1; }
+    _run_cmd() { printf '%s\n' "$2" >>"$BATS_TMPDIR/lutris.log"; return 0; }
+    : >"$BATS_TMPDIR/lutris.log"
+
+    run install_lutris
+
+    grep -q 'qsynth-' "$BATS_TMPDIR/lutris.log"
+    ! grep -q 'fluidsynth-' "$BATS_TMPDIR/lutris.log"
+}
+
+@test "install_lutris does not exclude fluidsynth/qsynth when already installed" {
+    DEBIAN_VERSION=13
+    DEBIAN_CODENAME=trixie
+    dpkg() { echo "i386"; }
+    is_backports_enabled() { echo "false"; }
+    _gaming_needs_backports_target() { return 1; }
+    is_installed() { [ "$1" = "fluidsynth" ] || [ "$1" = "qsynth" ]; }
+    _run_cmd() { printf '%s\n' "$2" >>"$BATS_TMPDIR/lutris.log"; return 0; }
+    : >"$BATS_TMPDIR/lutris.log"
+
+    run install_lutris
+
+    ! grep -q 'fluidsynth-' "$BATS_TMPDIR/lutris.log"
+    ! grep -q 'qsynth-' "$BATS_TMPDIR/lutris.log"
+}

@@ -30,6 +30,17 @@ install_lutris() {
     if dpkg --print-foreign-architectures 2>/dev/null | grep -q i386; then
         pkgs+=" wine32:i386"
     fi
+    # Skip optional recommends that pull a whole audio stack / Qt GUI, without
+    # --no-install-recommends (Lutris needs python3-evdev, winetricks, gamemode,
+    # xdg-desktop-portal): the apt "pkg-" suffix removes a single recommend.
+    # On Bookworm fluidsynth is a hard Depends of lutris, so only qsynth is
+    # excluded there; the ! is_installed guards never remove what is present.
+    if _debian_at_least 13 && ! is_installed fluidsynth; then
+        pkgs+=" fluidsynth-"
+    fi
+    if ! is_installed qsynth; then
+        pkgs+=" qsynth-"
+    fi
     # Match the 64-bit graphics stack branch: wine32:i386 pulls
     # libwayland-egl1:i386, which is Multi-Arch: same and must carry the
     # same version as the installed amd64 half.
